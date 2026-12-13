@@ -14,7 +14,7 @@
 
 namespace superx {
 
-const char* kVersion = "1.0";
+const char* kVersion = "1.1";
 
 namespace {
 
@@ -28,7 +28,8 @@ struct ParsedArgs {
 };
 
 ParsedArgs ParseArgs(const std::vector<std::string>& args, const std::set<std::string>& value_opts,
-                     const std::set<std::string>& switch_opts) {
+                     const std::set<std::string>& switch_opts,
+                     const std::set<std::string>& optional_value_opts = {}) {
   static const std::map<std::string, std::string> kAliases = {
       {"-o", "output"}, {"-s", "slot"},   {"-d", "device-size"}, {"-f", "force"},
       {"-l", "layout"}, {"-t", "template"}, {"-p", "project"},   {"-h", "help"},
@@ -81,6 +82,12 @@ ParsedArgs ParseArgs(const std::vector<std::string>& args, const std::set<std::s
         value = args[++i];
       }
       out.values[key] = value;
+    } else if (optional_value_opts.count(key) != 0) {
+      if (has_value) {
+        out.values[key] = value;
+      } else {
+        out.switches.insert(key);
+      }
     } else if (switch_opts.count(key) != 0) {
       if (has_value) {
         out.error = "опция --" + key + " не принимает значения";
@@ -101,6 +108,31 @@ std::string SlotSuffix(uint32_t slot) { return slot == 0 ? "_a" : "_b"; }
 std::string HashedPrefix(const std::string& hex) {
   if (hex.size() < 16) return hex;
   return hex.substr(0, 16) + "...";
+}
+
+std::vector<std::string> SplitPartitionSpec(const std::string& spec) {
+  std::vector<std::string> names;
+  std::string token;
+  for (size_t i = 0; i <= spec.size(); ++i) {
+    const char c = i < spec.size() ? spec[i] : ',';
+    if (c == ',' || c == ';' || c == ' ' || c == '\t') {
+      if (!token.empty()) {
+        names.push_back(token);
+        token.clear();
+      }
+    } else {
+      token.push_back(c);
+    }
+  }
+  return names;
+}
+
+bool PartitionSpecMatches(const std::string& spec, const std::string& name) {
+  if (spec.empty()) return true;
+  for (const auto& token : SplitPartitionSpec(spec)) {
+    if (token == "*" || token == name) return true;
+  }
+  return false;
 }
 
 bool ParseSlotOption(const ParsedArgs& parsed, uint32_t& slot, std::string& err) {
@@ -401,6 +433,8 @@ void PrintHelp() {
   PrintLine("  --check-images    сверять sha256 образов перед сборкой (медленнее)");
   PrintLine("  --no-grow-groups  не расширять group maximum_size автоматически");
   PrintLine("  --save-project    сохранить раскладку (--layout auto) в файл проекта");
+  PrintLine("  --rw[=разделы]    снять атрибут readonly (без списка — у всех разделов)");
+  PrintLine("  --ro[=разделы]    вернуть атрибут readonly");
   PrintLine("");
   PrintLine("Размеры можно задавать с суффиксами: 8G, 512M, 65536.");
   PrintLine("");
@@ -701,7 +735,8 @@ int CmdMake(const std::vector<std::string>& args) {
   ParsedArgs parsed =
       ParseArgs(args, {"output", "layout", "device-size", "template"},
                 {"sparse", "force", "no-check", "check-images", "no-grow-groups", "save-project",
-                 "help"});
+                 "help"},
+                {"rw", "ro"});
   if (!parsed.error.empty()) {
     PrintErr(parsed.error);
     return 2;
@@ -874,6 +909,59 @@ int CmdMake(const std::vector<std::string>& args) {
                     HumanSize(new_max).c_str()));
       meta.groups[g].maximum_size = new_max;
       groups_changed = true;
+    }
+  }
+
+  const bool want_rw = parsed.switches.count("rw") != 0 || parsed.values.count("rw") != 0;
+  const bool want_ro = parsed.switches.count("ro") != 0 || parsed.values.count("ro") != 0;
+  if (want_rw || want_ro) {
+    const std::string rw_spec =
+        parsed.values.count("rw") != 0 ? parsed.values["rw"] : std::string();
+    const std::string ro_spec =
+        parsed.values.count("ro") != 0 ? parsed.values["ro"] : std::string();
+
+    size_t cleared = 0;
+    size_t set = 0;
+    for (auto& part : meta.partitions) {
+      const std::string name = NameOf(part.name, sizeof(part.name));
+      if (want_rw && PartitionSpecMatches(rw_spec, name) &&
+          (part.attributes & kAttrReadonly) != 0) {
+        part.attributes &= ~uint32_t(kAttrReadonly);
+        ++cleared;
+      }
+      if (want_ro && PartitionSpecMatches(ro_spec, name) &&
+          (part.attributes & kAttrReadonly) == 0) {
+        part.attributes |= kAttrReadonly;
+        ++set;
+      }
+    }
+
+    auto check_names = [&meta](const std::string& spec, const char* option) -> bool {
+      bool unknown = false;
+      for (const auto& token : SplitPartitionSpec(spec)) {
+        if (token == "*") continue;
+        bool found = false;
+        for (const auto& part : meta.partitions) {
+          if (NameOf(part.name, sizeof(part.name)) == token) {
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          PrintLine(Str("предупреждение: --%s: раздел «%s» не найден", option, token.c_str()));
+          unknown = true;
+        }
+      }
+      return unknown;
+    };
+    bool unknown_names = false;
+    if (want_rw && !rw_spec.empty()) unknown_names |= check_names(rw_spec, "rw");
+    if (want_ro && !ro_spec.empty()) unknown_names |= check_names(ro_spec, "ro");
+
+    if (cleared != 0) PrintLine(Str("снят атрибут readonly: %zu", cleared));
+    if (set != 0) PrintLine(Str("установлен атрибут readonly: %zu", set));
+    if (cleared == 0 && set == 0 && !unknown_names) {
+      PrintLine("атрибуты readonly уже в нужном состоянии");
     }
   }
 
