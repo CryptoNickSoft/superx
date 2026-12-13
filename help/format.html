@@ -1,0 +1,123 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html><head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">
+<title>superx &mdash; как устроен раздел super</title>
+<link rel="stylesheet" type="text/css" href="style.css">
+</head><body>
+<div class="page">
+<div class="top">
+  <div class="name">super<span>x</span></div>
+  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.0</div>
+</div>
+<div class="nav">
+<a href="index.html">Обзор</a><a href="format.html">Формат super</a><a href="commands.html">Команды</a><a href="project.html">Проект</a><a href="examples.html">Примеры</a><a href="workflow.html">Сценарии</a><a href="errors.html">Ошибки</a><a href="limits.html">Ограничения</a>
+</div>
+
+<h1>Как устроен раздел super</h1>
+
+<p>Физический раздел <code>super</code> &mdash; это контейнер, внутри которого лежат логические
+разделы (<code>system</code>, <code>vendor</code>, <code>product</code> и другие) и их
+метаданные. Формат описания называется <b>liblp</b> и одинаков для всех устройств начиная
+с Android 10.</p>
+
+<h2>Карта области super</h2>
+
+<table>
+<tr><th>Смещение</th><th>Размер</th><th>Что лежит</th></tr>
+<tr><td><code>0</code></td><td>4 КиБ</td><td>зарезервировано (чтобы не создать случайно загрузочный сектор)</td></tr>
+<tr><td><code>4096</code></td><td>4 КиБ</td><td>основная геометрия</td></tr>
+<tr><td><code>8192</code></td><td>4 КиБ</td><td>резервная копия геометрии</td></tr>
+<tr><td><code>12288</code></td><td><code>metadata_max_size &times; слоты</code></td><td>метаданные, по копии на слот</td></tr>
+<tr><td>далее</td><td>то же</td><td>резервные копии метаданных</td></tr>
+<tr><td><code>first_data</code></td><td>до конца раздела</td><td>содержимое логических разделов</td></tr>
+</table>
+
+<p>Суммарный размер служебной области: <code>4096 + (4096 + metadata_max_size &times; слоты) &times; 2</code>.
+При <code>metadata_max_size = 64 КиБ</code> и двух слотах это 268 КиБ &mdash; в отчёте
+<code>dump</code> видно как «конец области метаданных».</p>
+
+<h2>Геометрия</h2>
+
+<table>
+<tr><th>Поле</th><th>Смысл</th></tr>
+<tr><td><code>metadata_max_size</code></td><td>сколько места отведено под одну копию таблиц (кратно 512)</td></tr>
+<tr><td><code>metadata_slots</code></td><td>число копий метаданных: 1 &mdash; без A/B, 2 &mdash; A/B, 3 &mdash; A/B/C</td></tr>
+<tr><td><code>logical_block_size</code></td><td>минимальное выравнивание размеров разделов (обычно 4096)</td></tr>
+</table>
+
+<p>Геометрия защищена контрольной суммой SHA-256 и хранится в двух копиях. Если основная
+повреждена, <code>superx</code> предупреждает и берёт резервную.</p>
+
+<h2>Метаданные</h2>
+
+<p>Метаданные &mdash; заголовок и четыре таблицы:</p>
+
+<table>
+<tr><th>Таблица</th><th>Запись</th><th>Что описывает</th></tr>
+<tr><td>partitions</td><td>52 байта</td><td>имя раздела, атрибуты, номер группы, сколько extents</td></tr>
+<tr><td>extents</td><td>24 байта</td><td>кусок раздела: длина в секторах и физический адрес</td></tr>
+<tr><td>groups</td><td>48 байт</td><td>имя группы и её максимальный размер</td></tr>
+<tr><td>block devices</td><td>64 байта</td><td>устройство-контейнер: размер, начало данных, выравнивание</td></tr>
+</table>
+
+<p>Заголовок имеет версию <code>10.0</code> (128 байт) или <code>10.2</code> (256 байт,
+добавлены флаги). <code>superx</code> сохраняет версию из проекта: <code>version = 10.0</code>
+даёт старый заголовок, <code>10.2</code> &mdash; расширенный.</p>
+
+<h3>Атрибуты раздела</h3>
+<table>
+<tr><th>Значение в проекте</th><th>Смысл</th></tr>
+<tr><td><code>readonly</code></td><td>раздел только для чтения при монтировании</td></tr>
+<tr><td><code>slot_suffixed</code></td><td>имя в метаданных без суффикса; <code>_a</code>/<code>_b</code> подставляется по слоту</td></tr>
+<tr><td><code>updated</code></td><td>раздел создан/изменён при OTA-обновлении</td></tr>
+<tr><td><code>disabled</code></td><td>раздел отключён и не должен использоваться</td></tr>
+</table>
+
+<h2>Extents: из чего состоит раздел</h2>
+
+<p>Логический раздел &mdash; это список кусков физической области. Есть два типа:</p>
+
+<ul>
+<li><b>linear</b> &mdash; данные лежат по адресу: <code>extent = 512 KiB @ 1 MiB</code>;</li>
+<li><b>zero</b> &mdash; «дырка» из нулей, физически ничего не занимает: <code>extent = 4 KiB zero</code>.</li>
+</ul>
+
+<p>Extents одного раздела идут подряд в таблице и начинаются с логического нуля. Именно
+поэтому <code>unpack</code> может склеить их в один файл образа, а <code>make</code> &mdash;
+разложить обратно.</p>
+
+<div class="note">Адреса и размеры в extents всегда кратны 512 байтам (одному сектору).
+В проекте они пишутся в КиБ/МиБ &mdash; это точное представление, дробные значения вроде
+<code>1.5 MiB</code> тоже допустимы.</div>
+
+<h2>Группы и лимиты</h2>
+
+<p>Разделы объединяются в группы. У группы есть <code>maximum</code> &mdash; бюджет
+суммарного размера разделов. Значение <code>0</code> означает «без ограничения».
+Группа не занимает места физически: это обещание, что сумма разделов не превысит лимит.
+Так <code>update_engine</code> и fastbootd считают свободное место при обновлении.</p>
+
+<div class="warn">Если раздел вырос и перестал влезать в группу, <code>superx</code> поднимет
+<code>maximum</code> до нужного размера &mdash; при условии, что в самом super есть место.
+Отключается ключом <code>--no-grow-groups</code>.</div>
+
+<h2>A/B и суффиксы</h2>
+
+<p>На устройствах с A/B в одном super лежат разделы обоих слотов: <code>system_a</code> и
+<code>system_b</code>. Число копий метаданных при этом обычно 2. На retrofit-устройствах
+имена в метаданных хранятся без суффикса, а сам суффикс определяется слотом &mdash; за это
+отвечают флаг <code>slot_suffixed</code> у раздела и у устройства.</p>
+
+<p>Команда <code>unpack --slot N --suffix</code> сохраняет файл с суффиксом нужного слота,
+например <code>system_b.img</code>.</p>
+
+<h2>Virtual A/B</h2>
+
+<p>Флаг заголовка <code>virtual_ab</code> означает, что устройство обновляется через снапшоты.
+Сами COW-файлы и данные снапшотов лежат не в super, а в разделе <code>metadata</code>,
+поэтому <code>superx</code> их не трогает &mdash; сохраняется только флаг.</p>
+
+<div class="footer">superx 1.0 &mdash; справка. См. также: <a href="project.html">файл проекта</a>,
+<a href="limits.html">ограничения</a>.</div>
+</div>
+</body></html>

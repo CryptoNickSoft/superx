@@ -1,0 +1,110 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html><head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">
+<title>superx &mdash; ограничения</title>
+<link rel="stylesheet" type="text/css" href="style.css">
+</head><body>
+<div class="page">
+<div class="top">
+  <div class="name">super<span>x</span></div>
+  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.0</div>
+</div>
+<div class="nav">
+<a href="index.html">Обзор</a><a href="format.html">Формат super</a><a href="commands.html">Команды</a><a href="project.html">Проект</a><a href="examples.html">Примеры</a><a href="workflow.html">Сценарии</a><a href="errors.html">Ошибки</a><a href="limits.html">Ограничения</a>
+</div>
+
+<h1>Ограничения</h1>
+
+<h2>Платформа</h2>
+
+<table>
+<tr><th></th><th>x64</th><th>x86</th></tr>
+<tr><td>Файл</td><td><code>bin\superx.exe</code></td><td><code>bin\superx-x86.exe</code></td></tr>
+<tr><td>Сборка</td><td><code>build.bat</code></td><td><code>build-x86.bat</code></td></tr>
+<tr><td>Компилятор</td><td>MinGW g++ / MSVC</td><td>MSVC (x86)</td></tr>
+<tr><td>Windows</td><td>7 и новее</td><td>7 и новее, в том числе 32-битная</td></tr>
+<tr><td>Зависимости</td><td>нет</td><td>нет</td></tr>
+</table>
+
+<p>Обе версии собираются с статическим CRT: нужны только системные
+<code>KERNEL32</code> и <code>SHELL32</code>. Распространяемые пакеты
+Visual C++ не требуются.</p>
+
+<h2>Образы больше 4 ГБ</h2>
+
+<p>Да, x86-версия с ними справляется. Внутри утилиты все смещения и размеры &mdash;
+64-битные (<code>SetFilePointerEx</code> и <code>LARGE_INTEGER</code>), поэтому размер
+файла не ограничен 4 ГБ.</p>
+
+<p>Проверено на образе 5 ГиБ с разделами, размещёнными выше 4 ГиБ
+(LBA 9 000 000 и 10 000 000):</p>
+
+<table>
+<tr><th>Операция (x86)</th><th>Результат</th></tr>
+<tr><td><code>make</code>, raw 5 ГиБ</td><td>файл 5 368 709 120 байт, 10.4 с</td></tr>
+<tr><td><code>dump</code></td><td>адреса 4.29 ГиБ и 4.77 ГиБ прочитаны верно</td></tr>
+<tr><td><code>unpack</code></td><td>SHA-256 всех разделов совпал с исходными</td></tr>
+<tr><td><code>make --sparse</code></td><td>5 ГиБ &rarr; 3 174 328 байт на диске</td></tr>
+<tr><td><code>verify --against</code></td><td>«образы идентичны (5.00 GiB)»</td></tr>
+</table>
+
+<h3>Что при этом остаётся ограничением x86</h3>
+
+<ul>
+<li><b>Адресное пространство</b> 2 ГБ (3 ГБ с флагом Large Address Aware, он включён).
+Утилита не загружает образы в память целиком: буферы не больше 4 МиБ, поэтому это
+ограничение не проявляется.</li>
+<li><b>Один вызов чтения/записи</b> ограничен 1 ГБ (параметр <code>DWORD</code>);
+фактически используются блоки до 4 МиБ.</li>
+<li><b>32-битный <code>size_t</code></b>: нельзя адресовать больше 4 ГБ одной структурой
+в памяти. Целые файлы в память читаются только для проекта (килобайты).</li>
+</ul>
+
+<h3>Ограничение файловой системы</h3>
+
+<div class="warn">Файл больше 4 ГБ нельзя создать на <b>FAT32</b> &mdash; это ограничение
+файловой системы, а не утилиты. Используйте NTFS или exFAT. Проверить: <code>fsutil fsinfo volumeinfo C:</code>.</div>
+
+<h2>Ограничения формата super</h2>
+
+<table>
+<tr><th>Параметр</th><th>Предел</th><th>Комментарий</th></tr>
+<tr><td><code>metadata_max_size</code></td><td>256 КиБ</td><td>на практике 16&ndash;64 КиБ</td></tr>
+<tr><td>слотов метаданных</td><td>8</td><td>обычно 1 или 2</td></tr>
+<tr><td>имя раздела / группы</td><td>36 символов</td><td>латиница, цифры, <code>_</code></td></tr>
+<tr><td>записей в таблицах</td><td>ограничено размером метаданных</td><td>раздел 52 Б, extent 24 Б</td></tr>
+<tr><td>логический размер sparse</td><td>до 16 ТиБ</td><td><code>total_blks</code> &mdash; 32 бита при блоке 4 КиБ</td></tr>
+</table>
+
+<h2>Формат данных</h2>
+
+<ul>
+<li>Утилита работает с <b>раскладкой</b>, а не с файловыми системами: содержимое разделов
+не анализируется и не конвертируется.</li>
+<li><b>Virtual A/B снапшоты</b> (COW) живут в разделе <code>metadata</code>, а не в super;
+они сохраняются только как флаг заголовка.</li>
+<li><b>Несколько block devices</b> (super на нескольких LUN) читаются корректно, но при
+сборке всё содержимое пишется в один файл.</li>
+<li><b>AVB / dm-verity</b> не пересчитываются: после правки разделов подписи становятся
+недействительными.</li>
+</ul>
+
+<h2>Производительность</h2>
+
+<p>Утилита упирается в диск, а не в процессор. Ориентиры на SSD (образ 512 МиБ, 384 МиБ
+данных): сборка raw &mdash; около 0,6 с, распаковка &mdash; около 0,6 с,
+<code>verify --against</code> &mdash; около 0,25 с.</p>
+
+<p>Хеширование SHA-256 &mdash; самая дорогая операция (порядка 250&ndash;300 МБ/с на
+процессорах без аппаратного ускорения SHA). Поэтому:</p>
+
+<ul>
+<li><code>unpack</code> по умолчанию хеши <b>не</b> считает; включает ключ <code>--hash</code>;</li>
+<li><code>make</code> не перехеширует образы; сверка &mdash; ключ <code>--check-images</code>;</li>
+<li>пересчитать хеши после правки &mdash; <code>superx refresh</code>.</li>
+</ul>
+
+<div class="footer">superx 1.0 &mdash; справка. См. также: <a href="format.html">формат super</a>,
+<a href="commands.html">команды</a>.</div>
+</div>
+</body></html>

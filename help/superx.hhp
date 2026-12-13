@@ -1,0 +1,27 @@
+[OPTIONS]
+Compatibility=1.1 or later
+Compiled file=superx.chm
+Contents file=superx.hhc
+Index file=superx.hhk
+Default topic=index.html
+Display compile progress=No
+Full-text search=Yes
+Language=0x419 Russian
+Title=superx Ч справка
+Default window=main
+
+[WINDOWS]
+main="superx Ч справка","superx.hhc","superx.hhk","index.html","index.html",,,,,0x420,,0x304e,,,,,,,0
+
+[FILES]
+index.html
+format.html
+commands.html
+project.html
+examples.html
+workflow.html
+errors.html
+limits.html
+style.css
+
+[INFOTYPES]

@@ -1,0 +1,131 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html><head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">
+<title>superx &mdash; типовые сценарии</title>
+<link rel="stylesheet" type="text/css" href="style.css">
+</head><body>
+<div class="page">
+<div class="top">
+  <div class="name">super<span>x</span></div>
+  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.0</div>
+</div>
+<div class="nav">
+<a href="index.html">Обзор</a><a href="format.html">Формат super</a><a href="commands.html">Команды</a><a href="project.html">Проект</a><a href="examples.html">Примеры</a><a href="workflow.html">Сценарии</a><a href="errors.html">Ошибки</a><a href="limits.html">Ограничения</a>
+</div>
+
+<h1>Типовые сценарии</h1>
+
+<h2>Поменять файлы внутри system или vendor</h2>
+
+<p>Образы разделов, которые извлекает <code>unpack</code>, &mdash; это «сырые» файловые
+системы (обычно ext4, иногда f2fs или erofs). Windows их не монтирует, поэтому правка
+делается так:</p>
+
+<ol>
+<li><code>superx unpack super.img -o work</code></li>
+<li>образ раздела открывается в Linux/WSL: <code>mount -o loop,rw work/partitions/system_a.img /mnt</code></li>
+<li>меняем файлы, размонтируем.</li>
+<li><code>superx refresh work\super.project.txt</code></li>
+<li><code>superx make work\super.project.txt -o super.new.img</code></li>
+</ol>
+
+<div class="note">Размер файловой системы должен совпадать с размером раздела. Если внутри
+образа осталось свободное место &mdash; это нормально, раздел от этого не меняется.
+Менять размер ФС без изменения раздела нельзя.</div>
+
+<h2>Увеличить раздел</h2>
+
+<ol>
+<li>Увеличить файловую систему внутри образа: <code>resize2fs</code> (ext4) или
+<code>resize.f2fs</code>. Только после этого образ станет больше.</li>
+<li>Собрать с новой раскладкой:
+<pre>superx make work\super.project.txt -o super.new.img --layout auto --save-project</pre></li>
+<li>Проверить, что всё влезло:
+<pre>superx verify super.new.img --project work\super.project.txt</pre></li>
+</ol>
+
+<p><code>--layout auto</code> раскладывает разделы заново с выравниванием (по умолчанию
+1 МиБ). Если нужен прежний порядок и адреса &mdash; правьте <code>extent</code> в проекте
+вручную и собирайте <code>exact</code>.</p>
+
+<h2>Разделы не влезают в группу</h2>
+
+<p>Ничего делать не нужно: <code>make</code> сам поднимет <code>maximum</code> группы до
+нужного размера, если в super есть место, и запишет это в проект. Если места нет &mdash;
+освободите его: уменьшите другой раздел, уберите лишние данные из образа или увеличьте
+сам раздел <code>super</code> в таблице разделов устройства.</p>
+
+<div class="warn">Лимит группы &mdash; это бюджет для OTA. Поднимать его «на всякий случай»
+не стоит: <code>update_engine</code> будет считать, что место есть, и обновление может
+не поместиться.</div>
+
+<h2>A/B: какой слот править</h2>
+
+<p>В одном super лежат разделы обоих слотов. Активный слот определяет загрузчик; при
+обычной правке меняют только его:</p>
+
+<pre>superx unpack super.img -o work --slot 1 --suffix
+<span class="c">rem правки в work\partitions\*_b.img</span>
+superx refresh work\super.project.txt
+superx make work\super.project.txt -o super.new.img</pre>
+
+<p>При этом метаданные содержат оба набора разделов &mdash; менять нужно только файлы
+нужного слота.</p>
+
+<h2>Проверка перед прошивкой</h2>
+
+<pre>superx verify super.new.img --project work\super.project.txt
+superx verify super.new.img --against super.img</pre>
+
+<p>Первая команда подтверждает, что образ соответствует проекту (структура и данные),
+вторая &mdash; показывает, что именно изменилось относительно заводского образа.
+Если правок не было, вторая должна сказать «образы идентичны».</p>
+
+<h2>Прошивка</h2>
+
+<pre>fastboot flash super super.new.img</pre>
+
+<p>Fastboot принимает и raw, и sparse. Для A/B это тот же раздел <code>super</code> &mdash;
+слоты внутри. Размер образа не обязан совпадать с размером раздела: метаданные
+описывают, что где лежит.</p>
+
+<div class="danger"><b>Проверка загрузки (AVB / dm-verity).</b> Любая правка разделов
+ломает подписи. Если на устройстве включена проверка, после прошивки оно не загрузится.
+Варианты: прошить <code>vbmeta</code> с отключённой проверкой
+(<code>fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img</code>)
+или пересобрать <code>vbmeta</code> под новые хеши. Делайте это осознанно &mdash; проверка
+загрузки существует не просто так.</div>
+
+<h2>Сравнить два super</h2>
+
+<pre>superx verify a.img --against b.img</pre>
+
+<p>Сравнение идёт по логическому содержимому, поэтому sparse и raw образы
+сравниваются корректно. При различии печатается первое несовпадение по смещению.</p>
+
+<h2>Посмотреть раскладку, не распаковывая образы</h2>
+
+<pre>superx unpack super.img -o work --no-images
+type work\super.project.txt</pre>
+
+<p>В проекте видно всё: группы, размеры, адреса. Этого достаточно, чтобы понять, влезет
+ли новый раздел и куда его ставить.</p>
+
+<h2>Несколько физических устройств</h2>
+
+<p>На некоторых устройствах super разложен по нескольким LUN. Метаданные содержат таблицу
+block devices, и <code>superx</code> сохраняет её как есть. При сборке всё содержимое
+пишется в один файл &mdash; для прошивки через fastboot этого достаточно, но если
+устройство ожидает отдельные потоки, образ нужно разложить самостоятельно по
+<code>target_source</code> из extents.</p>
+
+<h2>Работа с примером</h2>
+
+<p>В комплекте есть папка <code>example\</code> с готовым образом и bat-файлами, которые
+прогоняют полный цикл: <code>run-all.bat</code> (x64) или <code>run-all.bat x86</code>.
+Отчёты складываются в <code>example\out\</code>.</p>
+
+<div class="footer">superx 1.0 &mdash; справка. См. также: <a href="errors.html">ошибки</a>,
+<a href="limits.html">ограничения</a>.</div>
+</div>
+</body></html>

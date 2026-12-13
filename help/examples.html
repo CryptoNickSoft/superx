@@ -1,0 +1,154 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html><head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">
+<title>superx &mdash; примеры</title>
+<link rel="stylesheet" type="text/css" href="style.css">
+</head><body>
+<div class="page">
+<div class="top">
+  <div class="name">super<span>x</span></div>
+  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.0</div>
+</div>
+<div class="nav">
+<a href="index.html">Обзор</a><a href="format.html">Формат super</a><a href="commands.html">Команды</a><a href="project.html">Проект</a><a href="examples.html">Примеры</a><a href="workflow.html">Сценарии</a><a href="errors.html">Ошибки</a><a href="limits.html">Ограничения</a>
+</div>
+
+<h1>Примеры</h1>
+
+<p>Все примеры выполняются в каталоге с утилитой; пути можно менять. В конце каждого
+примера &mdash; то, что вы увидите в консоли.</p>
+
+<h2>1. Информация об образе в файл</h2>
+
+<pre><span class="c">superx dump super.img &gt; super.info.txt</span></pre>
+
+<p>В файле &mdash; полная картина: контейнер, геометрия, группы, разделы и каждый extent
+с размером и адресом.</p>
+
+<pre>образ: super.img
+  контейнер: Android sparse (блок 4096), логический размер 16.00 MiB, на диске 920.18 KiB
+геометрия: metadata_max_size=65536, слотов=2, logical_block_size=4096, контрольная сумма OK
+группы: 2
+  [0] main: максимум без ограничения, flags=0x0
+  [1] tight_a: максимум 128.00 KiB, flags=0x0
+разделы: 3, суммарный размер 900.00 KiB</pre>
+
+<h2>2. Разборка и точная пересборка</h2>
+
+<p>Задача: убедиться, что утилита понимает образ и собирает его обратно без потерь.</p>
+
+<pre><span class="c">superx unpack super.img -o work --force --hash
+superx make work\super.project.txt -o super.new.img
+superx verify super.new.img --against super.img</span></pre>
+
+<pre>  побайтовое сравнение: образы идентичны (16.00 MiB)
+результат: OK</pre>
+
+<p>«Идентичны» означает совпадение логического содержимого: у sparse-оригинала и
+raw-пересборки разные контейнеры, но байты разделов и метаданных те же.</p>
+
+<h2>3. Правка раздела</h2>
+
+<p>Задача: заменить содержимое <code>system_a</code>, не меняя его размер.</p>
+
+<pre><span class="c">rem правим образ любым инструментом, например монтируем и меняем файлы
+superx refresh work\super.project.txt
+superx make work\super.project.txt -o super.new.img
+superx verify super.new.img --project work\super.project.txt</span></pre>
+
+<pre>  system_a: 4e16342171d105c0... (обновлён)
+образ: super.new.img
+  разделов: 3, раскладка: exact
+результат: OK</pre>
+
+<p>Хеши в проекте теперь соответствуют новому содержимому, поэтому
+<code>verify --project</code> снова зелёный.</p>
+
+<h2>4. Раздел вырос</h2>
+
+<p>Задача: <code>product_a</code> стал 256 КиБ вместо 128 КиБ.</p>
+
+<pre><span class="c">superx make work\super.project.txt -o super.new.img --layout auto --save-project
+superx refresh work\super.project.txt
+superx dump super.new.img &gt; super.new.info.txt</span></pre>
+
+<pre>раскладка auto: разделы упакованы с выравниванием 1.00 MiB
+группа «tight_a»: maximum_size 128.00 KiB &rarr; 256.00 KiB (под размер разделов, место в super есть)
+проект обновлён (раскладка сохранена)
+образ: super.new.img ... разделов: 3, раскладка: auto</pre>
+
+<p><code>--save-project</code> записывает новую раскладку в проект, поэтому дальше можно
+собирать снова в режиме <code>exact</code>.</p>
+
+<h2>5. Разделы не влезают в группу</h2>
+
+<p>Задача: сумма разделов группы больше её лимита, но место в super есть.</p>
+
+<pre><span class="c">superx make work\super.project.txt -o super.new.img</span>
+группа «qti_dynamic_partitions_a»: maximum_size 100.00 KiB > 500.00 KiB (под размер разделов, место в super есть)
+проект обновлён: work\super.project.txt</pre>
+
+<p>Лимит поднимается ровно до нужного размера (с округлением до <code>logical_block_size</code>)
+и сохраняется в проект. Если места физически не хватает, сборка остановится:</p>
+
+<pre>группа «qti_dynamic_partitions_a» требует 500.00 KiB, а весь super — 256.00 KiB: места физически не хватает</pre>
+
+<h2>6. Sparse</h2>
+
+<p>Задача: получить сжатый образ для fastboot.</p>
+
+<pre><span class="c">superx make work\super.project.txt -o super.sparse.img --sparse
+superx verify super.sparse.img --against super.new.img</span></pre>
+
+<pre>образ: super.sparse.img
+  размер 16.00 MiB (1.02 MiB), контейнер Android sparse
+  метаданные: 644 байт, слоты=2, контрольные суммы OK
+  побайтовое сравнение: образы идентичны (16.00 MiB)</pre>
+
+<p>Sparse читается так же, как обычный образ: <code>dump</code>, <code>unpack</code>,
+<code>verify</code> работают без дополнительных ключей.</p>
+
+<h2>7. A/B: второй слот и суффиксы</h2>
+
+<pre><span class="c">superx dump super.img --slot 1
+superx unpack super.img -o work_b --slot 1 --suffix
+dir work_b\partitions</span></pre>
+
+<pre>  system_b.img
+  vendor_b.img</pre>
+
+<p>На retrofit-устройствах в метаданных имя раздела хранится без суффикса
+(<code>system</code>), а <code>--suffix</code> добавляет нужный по слоту.</p>
+
+<h2>8. Сравнение двух образов</h2>
+
+<p>Задача: понять, отличается ли «пересобранный» образ от заводского.</p>
+
+<pre><span class="c">superx verify новый.img --against заводской.img</span>
+  побайтовое расхождение по смещению 12300 (0x300c)
+результат: найдено проблем: 1</pre>
+
+<p>Смещение указывает на первое различие &mdash; по нему видно, в какой раздел или в
+метаданные попало изменение.</p>
+
+<h2>9. Только метаданные</h2>
+
+<p>Задача: получить проект, изучить раскладку, но не тратить место на образы.</p>
+
+<pre><span class="c">superx unpack super.img -o work --no-images</span></pre>
+
+<p>В каталоге появится только <code>super.project.txt</code>. Собрать образ по такому
+проекту нельзя (нет образов разделов), но раскладку посмотреть и сохранить можно.</p>
+
+<h2>10. Пустой super (super_empty.img)</h2>
+
+<p>Задача: собрать образ только с метаданными, без разделов.</p>
+
+<pre><span class="c">superx make empty.project.txt -o super_empty.img</span>
+предупреждение: в проекте нет ни одного раздела — будет создан только образ метаданных
+образ: super_empty.img ... разделов: 0</pre>
+
+<div class="footer">superx 1.0 &mdash; справка. См. также: <a href="workflow.html">сценарии</a>,
+<a href="errors.html">ошибки</a>.</div>
+</div>
+</body></html>

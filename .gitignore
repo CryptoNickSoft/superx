@@ -1,0 +1,23 @@
+# Сборка
+/bin/
+/example/bin/
+*.obj
+*.res
+*.res.o
+
+# Релизные архивы
+/dist/
+
+# Рабочие каталоги примеров и тестов
+/example/work/
+/example/out/
+/test/work*/
+/test/w/
+/test/sfx*/
+
+# Служебное
+*.log
+help/*.chw
+.multitool/
+Thumbs.db
+desktop.ini

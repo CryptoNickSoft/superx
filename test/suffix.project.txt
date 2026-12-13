@@ -1,0 +1,28 @@
+# Retrofit A/B: имя раздела без суффикса, суффикс подставляется по слоту.
+superx-project 2
+
+[geometry]
+metadata_max_size = 64 KiB
+metadata_slots = 2
+logical_block_size = 4 KiB
+
+[metadata]
+version = 10.2
+flags = virtual_ab
+
+[device]
+name = super
+size = 8 MiB
+first_data = 1 MiB
+alignment = 1 MiB
+flags = slot_suffixed
+
+[group group_a]
+maximum = 0
+flags = slot_suffixed
+
+[partition system]
+group = group_a
+attributes = readonly|slot_suffixed
+image = partitions/sys.img
+extent = 50 KiB @ 1 MiB

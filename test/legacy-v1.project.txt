@@ -1,0 +1,14 @@
+# Старый формат (версия 1) — оставлен для проверки обратной совместимости.
+superx-project 1
+geometry metadata_max_size=65536 metadata_slot_count=2 logical_block_size=4096
+metadata minor=2 flags=0x1
+blockdev index=0 partition_name=super size=16777216 first_logical_sector=2048 alignment=1048576 alignment_offset=0 flags=0x0
+group index=0 name=main flags=0x0 maximum_size=0
+group index=1 name=qti_dynamic_partitions_a flags=0x0 maximum_size=8388608
+partition index=0 name=system_a attributes=0x1 group=main image=partitions/system_a.img sha256=-
+partition index=1 name=vendor_a attributes=0x1 group=main image=partitions/vendor_a.img sha256=-
+partition index=2 name=product_a attributes=0x1 group=qti_dynamic_partitions_a image=partitions/product_a.img sha256=-
+extent index=0 partition=system_a type=linear sectors=2048 target=2048 source=0
+extent index=1 partition=vendor_a type=linear sectors=600 target=4096 source=0
+extent index=2 partition=vendor_a type=zero sectors=8
+extent index=3 partition=product_a type=linear sectors=1000 target=8192 source=0

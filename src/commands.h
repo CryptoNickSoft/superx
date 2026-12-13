@@ -1,0 +1,20 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace superx {
+
+extern const char* kVersion;
+
+int CmdDump(const std::vector<std::string>& args);
+int CmdUnpack(const std::vector<std::string>& args);
+int CmdMake(const std::vector<std::string>& args);
+int CmdVerify(const std::vector<std::string>& args);
+int CmdRefresh(const std::vector<std::string>& args);
+int CmdSelftest(const std::vector<std::string>& args);
+
+void PrintHelp();
+void PrintVersion();
+
+}  // namespace superx

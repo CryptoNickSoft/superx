@@ -1,0 +1,63 @@
+<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML//EN">
+<HTML><HEAD>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">
+</HEAD><BODY>
+<UL>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="dump">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="unpack">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="make">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="verify">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="refresh">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="selftest">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="A/B, суффиксы слотов">
+    <param name="Local" value="format.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="extent">
+    <param name="Local" value="format.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="sparse">
+    <param name="Local" value="examples.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="группа, maximum_size">
+    <param name="Local" value="format.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="проект, формат файла">
+    <param name="Local" value="project.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="ошибки">
+    <param name="Local" value="errors.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="x86, 4 ГБ">
+    <param name="Local" value="limits.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="прошивка, fastboot, AVB">
+    <param name="Local" value="workflow.html">
+  </OBJECT>
+</UL>
+</BODY></HTML>

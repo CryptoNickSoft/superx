@@ -1,0 +1,40 @@
+body { margin: 0; padding: 0 0 40px 0; background: #f2f5f8; color: #1c2530;
+       font: 15px/1.55 "Segoe UI", Tahoma, Arial, sans-serif; }
+.page { max-width: 900px; margin: 0 auto; background: #ffffff; padding: 0 34px 34px 34px;
+        border-left: 1px solid #e2e8ee; border-right: 1px solid #e2e8ee; }
+.top { margin: 0 -34px 0 -34px; padding: 18px 34px 16px 34px; background: #1b2430; color: #dfe8f2; }
+.top .name { font-size: 23px; font-weight: bold; letter-spacing: 0.2px; }
+.top .name span { color: #3ddc84; }
+.top .sub { color: #94a6ba; font-size: 13px; margin-top: 4px; }
+.nav { margin: 0 -34px 26px -34px; padding: 9px 34px; background: #eef2f6;
+       border-bottom: 1px solid #dde5ec; font-size: 13px; }
+.nav a { color: #24567f; text-decoration: none; margin-right: 16px; }
+.nav a:hover { text-decoration: underline; }
+h1 { font-size: 25px; margin: 20px 0 14px 0; color: #16202b; }
+h2 { font-size: 18px; margin: 30px 0 10px 0; padding-bottom: 6px; border-bottom: 1px solid #e6ecf2; }
+h3 { font-size: 15px; margin: 20px 0 8px 0; color: #1d2b3a; }
+p { margin: 10px 0; color: #263241; }
+li { color: #263241; margin: 3px 0; }
+ul, ol { margin: 8px 0 8px 24px; }
+code { background: #eef2f6; border: 1px solid #e0e7ee; padding: 1px 5px; color: #10233a;
+       font: 13px Consolas, "Courier New", monospace; }
+pre { background: #101820; color: #d9e4f0; padding: 12px 14px; overflow: auto;
+      font: 13px/1.45 Consolas, "Courier New", monospace; border: 1px solid #0a1017; }
+pre .c { color: #7e93a8; }
+pre .k { color: #7fd1a5; }
+pre .o { color: #93b6d8; }
+.note { border-left: 4px solid #3ddc84; background: #f0fbf5; padding: 10px 14px; margin: 16px 0; }
+.warn { border-left: 4px solid #e8a33d; background: #fff8ec; padding: 10px 14px; margin: 16px 0; }
+.danger { border-left: 4px solid #d9534f; background: #fdf1f1; padding: 10px 14px; margin: 16px 0; }
+table { border-collapse: collapse; width: 100%; margin: 14px 0; font-size: 14px; }
+th, td { border: 1px solid #dfe6ed; padding: 6px 10px; text-align: left; vertical-align: top; }
+th { background: #f0f4f8; font-weight: bold; }
+td code { white-space: nowrap; }
+.kbd { background: #ffffff; border: 1px solid #c8d3de; border-bottom-width: 2px;
+       padding: 0 4px; font-size: 12px; }
+.small { color: #6b7d90; font-size: 13px; }
+.footer { margin-top: 34px; padding-top: 12px; border-top: 1px solid #e6ecf2;
+          color: #7a8b9c; font-size: 12px; }
+.toc { background: #f7f9fc; border: 1px solid #e3eaf1; padding: 12px 18px; margin: 16px 0; }
+.toc a { color: #24567f; text-decoration: none; }
+a { color: #24567f; }

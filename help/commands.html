@@ -1,0 +1,185 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html><head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">
+<title>superx &mdash; команды</title>
+<link rel="stylesheet" type="text/css" href="style.css">
+</head><body>
+<div class="page">
+<div class="top">
+  <div class="name">super<span>x</span></div>
+  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.0</div>
+</div>
+<div class="nav">
+<a href="index.html">Обзор</a><a href="format.html">Формат super</a><a href="commands.html">Команды</a><a href="project.html">Проект</a><a href="examples.html">Примеры</a><a href="workflow.html">Сценарии</a><a href="errors.html">Ошибки</a><a href="limits.html">Ограничения</a>
+</div>
+
+<h1>Команды</h1>
+
+<pre>superx &lt;команда&gt; [параметры]
+
+  dump     &lt;super.img&gt; [--slot N] [--no-check]
+  unpack   &lt;super.img&gt; -o &lt;каталог&gt; [--slot N] [--suffix] [--no-images] [--hash] [--force]
+  make     &lt;проект.txt&gt; -o &lt;super.img&gt; [--layout exact|auto] [--device-size N] [--sparse]
+                        [--template &lt;образ&gt;] [--check-images] [--no-grow-groups] [--save-project]
+  verify   &lt;super.img&gt; [--project &lt;проект.txt&gt;] [--against &lt;образ&gt;] [--slot N] [--no-check]
+  refresh  &lt;проект.txt&gt;
+  selftest</pre>
+
+<p>Размеры везде можно писать в байтах или с единицами: <code>65536</code>,
+<code>64K</code>, <code>64 KiB</code>, <code>1.5 MiB</code>. Регистр и пробелы не важны.</p>
+
+<h2>dump &mdash; информация об образе</h2>
+
+<p>Печатает отчёт: контейнер, геометрию, версию метаданных, устройства, группы, разделы и
+каждый extent с адресом и размером. Ничего не меняет.</p>
+
+<table>
+<tr><th>Ключ</th><th>Смысл</th></tr>
+<tr><td><code>--slot N</code></td><td>какую копию метаданных читать (по умолчанию 0)</td></tr>
+<tr><td><code>--no-check</code></td><td>не проверять контрольные суммы (для повреждённых образов)</td></tr>
+</table>
+
+<pre><span class="c">&gt; superx dump super.img</span>
+superx 1.0
+образ: super.img
+  контейнер: Android sparse (блок 4096), логический размер 16.00 MiB, на диске 920.18 KiB
+геометрия: metadata_max_size=65536, слотов=2, logical_block_size=4096, struct=52, контрольная сумма OK
+  конец области метаданных: сектор 536 (268.00 KiB)
+метаданные слота 0: версия 10.2, заголовок 256, flags=0x1, таблицы 668 байт, контрольные суммы OK
+block devices: 1
+  [0] super: размер 16.00 MiB, first_logical_sector=2048 (1.00 MiB), alignment=1.00 MiB
+группы: 2
+  [0] main: максимум без ограничения, flags=0x0
+  [1] tight_a: максимум 128.00 KiB, flags=0x0
+разделы: 3, суммарный размер 900.00 KiB
+  system_a  [group=main, attrs=0x1 (READONLY), размер 512.00 KiB, extents=1]
+    [0] linear: LBA 2048 (1.00 MiB) + 1024 секторов (512.00 KiB), устройство 0
+  vendor_a  [group=main, attrs=0x1 (READONLY), размер 260.00 KiB, extents=2]
+    [1] linear: LBA 3072 (1.50 MiB) + 512 секторов (256.00 KiB), устройство 0
+    [2] zero: 8 секторов (4.00 KiB), смещение в разделе 256.00 KiB</pre>
+
+<div class="note">Вывод удобно сохранять в файл:
+<code>superx dump super.img &gt; super.info.txt</code> &mdash; файл в UTF-8.</div>
+
+<h2>unpack &mdash; разборка на разделы</h2>
+
+<p>Создаёт каталог, в нём файл проекта <code>super.project.txt</code> и папку
+<code>partitions\</code> с образами разделов. Образы &mdash; «сырые» (не sparse), ровно
+того размера, который указан в метаданных.</p>
+
+<table>
+<tr><th>Ключ</th><th>Смысл</th></tr>
+<tr><td><code>-o &lt;каталог&gt;</code></td><td>куда распаковывать (обязательно)</td></tr>
+<tr><td><code>--slot N</code></td><td>читаемая копия метаданных</td></tr>
+<tr><td><code>--suffix</code></td><td>добавлять <code>_a</code>/<code>_b</code> к именам файлов, если раздел помечен <code>slot_suffixed</code></td></tr>
+<tr><td><code>--no-images</code></td><td>только проект и метаданные, без образов</td></tr>
+<tr><td><code>--hash</code></td><td>считать SHA-256 каждого раздела и записать в проект (медленнее)</td></tr>
+<tr><td><code>--force</code></td><td>перезаписать существующий проект</td></tr>
+</table>
+
+<pre><span class="c">&gt; superx unpack super.img -o work --force --hash</span>
+слот метаданных: 0, разделов: 3, контейнер: Android sparse
+  system_a: 512.00 KiB, extents=1, sha256=17297d6af89bdace...
+  vendor_a: 260.00 KiB, extents=2, sha256=edcb834bc1130216...
+  product_a: 128.00 KiB, extents=1, sha256=ea92a8c3318218d2...
+проект: work\super.project.txt
+готово: 3 разделов</pre>
+
+<h2>make &mdash; сборка образа</h2>
+
+<p>Собирает <code>super.img</code> по файлу проекта и образам разделов.</p>
+
+<table>
+<tr><th>Ключ</th><th>Смысл</th></tr>
+<tr><td><code>-o &lt;файл&gt;</code></td><td>имя выходного образа (обязательно)</td></tr>
+<tr><td><code>--layout exact</code></td><td>по умолчанию: раскладка берётся из проекта без изменений</td></tr>
+<tr><td><code>--layout auto</code></td><td>разложить разделы заново с выравниванием (нужно, если размеры изменились)</td></tr>
+<tr><td><code>--device-size N</code></td><td>переопределить размер устройства</td></tr>
+<tr><td><code>--sparse</code></td><td>выдать сжатый Android sparse образ</td></tr>
+<tr><td><code>--template &lt;образ&gt;</code></td><td>взять за основу существующий образ (сохранит содержимое неразмеченных областей)</td></tr>
+<tr><td><code>--check-images</code></td><td>сверить SHA-256 образов с записанными в проекте</td></tr>
+<tr><td><code>--no-grow-groups</code></td><td>не поднимать лимиты групп автоматически</td></tr>
+<tr><td><code>--save-project</code></td><td>записать фактическую раскладку обратно в проект</td></tr>
+<tr><td><code>--force</code></td><td>перезаписать существующий файл</td></tr>
+</table>
+
+<pre><span class="c">&gt; superx make work\super.project.txt -o super.new.img --layout exact</span>
+образ: super.new.img
+  размер 16.00 MiB (16.00 MiB), контейнер raw
+  метаданные: 668 байт, слоты=2, контрольные суммы OK
+  разделов: 3, раскладка: exact</pre>
+
+<div class="warn">В режиме <code>exact</code> размер образа раздела обязан совпадать с суммой
+его extents. Если раздел вырос, используйте <code>--layout auto</code> или поправьте
+<code>sectors</code>/<code>extent</code> в проекте.</div>
+
+<h2>verify &mdash; проверка</h2>
+
+<p>Проверяет структуру образа и, если указано, сверяет с проектом и/или с другим образом.</p>
+
+<table>
+<tr><th>Ключ</th><th>Смысл</th></tr>
+<tr><td><code>--project &lt;файл&gt;</code></td><td>сверить геометрию, таблицы и данные разделов с проектом</td></tr>
+<tr><td><code>--against &lt;образ&gt;</code></td><td>побайтовое сравнение с другим образом (логическое содержимое)</td></tr>
+<tr><td><code>--slot N</code></td><td>проверяемый слот метаданных</td></tr>
+<tr><td><code>--no-check</code></td><td>не проверять контрольные суммы</td></tr>
+</table>
+
+<pre><span class="c">&gt; superx verify super.new.img --project work\super.project.txt --against super.img</span>
+образ: super.new.img
+  геометрия: контрольная сумма OK
+  метаданные слота 0: контрольные суммы OK, размер 668 байт
+  геометрия и метаданные совпадают с проектом
+  данные разделов:
+    system_a: совпадает
+    vendor_a: совпадает
+    product_a: совпадает
+  побайтовое сравнение: образы идентичны (16.00 MiB)
+результат: OK</pre>
+
+<p>Если проект содержит хеши (после <code>unpack --hash</code> или <code>refresh</code>),
+<code>--project</code> дополнительно сверяет содержимое разделов. Если правка была
+намеренной, расхождение по изменённым разделам &mdash; это отчёт «что изменилось»,
+а не поломка.</p>
+
+<h2>refresh &mdash; пересчитать хеши</h2>
+
+<p>Проходит по разделам проекта, читает их образы и обновляет <code>sha256</code>.
+Zero-extents хешируются как нули, поэтому результат совпадает с тем, что увидит
+<code>verify --project</code> на собранном образе.</p>
+
+<pre><span class="c">&gt; superx refresh work\super.project.txt</span>
+проект: work\super.project.txt
+  system_a: 4e16342171d105c0... (обновлён)
+  vendor_a: 45e5303ca12b66e5... (без изменений)
+  product_a: f2482cf4868d3532... (без изменений)
+обновлено: 1, без изменений: 2, пропущено: 0</pre>
+
+<h2>selftest &mdash; самопроверка</h2>
+
+<p>Проверяет SHA-256 на эталонных значениях, сериализацию метаданных и запись/чтение
+sparse. Полезно после сборки утилиты на новой машине.</p>
+
+<pre><span class="c">&gt; superx selftest</span>
+  sha256("abc"): OK
+  sha256(""): OK
+  sha256(1e6 x 'a'): OK
+  metadata: сериализация: OK
+  metadata: разбор и контрольные суммы: OK
+  sparse: запись/чтение: OK
+selftest: все проверки пройдены</pre>
+
+<h2>Коды возврата</h2>
+
+<table>
+<tr><th>Код</th><th>Значение</th></tr>
+<tr><td><code>0</code></td><td>успех</td></tr>
+<tr><td><code>1</code></td><td>ошибка выполнения (файл, формат, нехватка места)</td></tr>
+<tr><td><code>2</code></td><td>ошибка в аргументах командной строки</td></tr>
+<tr><td><code>3</code></td><td><code>verify</code>: найдены расхождения</td></tr>
+</table>
+
+<div class="footer">superx 1.0 &mdash; справка. См. также: <a href="project.html">файл проекта</a>,
+<a href="examples.html">примеры</a>.</div>
+</div>
+</body></html>

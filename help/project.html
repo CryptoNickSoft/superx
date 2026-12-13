@@ -1,0 +1,162 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html><head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">
+<title>superx &mdash; файл проекта</title>
+<link rel="stylesheet" type="text/css" href="style.css">
+</head><body>
+<div class="page">
+<div class="top">
+  <div class="name">super<span>x</span></div>
+  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.0</div>
+</div>
+<div class="nav">
+<a href="index.html">Обзор</a><a href="format.html">Формат super</a><a href="commands.html">Команды</a><a href="project.html">Проект</a><a href="examples.html">Примеры</a><a href="workflow.html">Сценарии</a><a href="errors.html">Ошибки</a><a href="limits.html">Ограничения</a>
+</div>
+
+<h1>Файл проекта</h1>
+
+<p>Проект &mdash; обычный текстовый файл (UTF-8), который создаёт <code>unpack</code>.
+В нём записано всё, что нужно для сборки: геометрия, версия метаданных, устройство,
+группы, разделы и физические extents. Формат читаемый: секции, размеры в КиБ/МиБ,
+флаги словами.</p>
+
+<div class="note">Файл можно править в блокноте. После правки &mdash;
+<code>superx make этот_файл -o super.img</code>. Если меняли образы разделов, сначала
+<code>superx refresh этот_файл</code>, чтобы обновить контрольные суммы.</div>
+
+<h2>Пример целиком</h2>
+
+<pre><span class="c"># superx — раскладка динамических разделов Android (super)</span>
+superx-project 2
+
+[geometry]
+<span class="c"># Сколько места отведено под таблицы разделов (кратно 512 байт).</span>
+metadata_max_size = 64 KiB
+<span class="c"># Копий метаданных: 1 — без A/B, 2 — A/B, 3 — A/B/C.</span>
+metadata_slots = 2
+<span class="c"># Минимальное выравнивание размеров разделов.</span>
+logical_block_size = 4 KiB
+
+[metadata]
+<span class="c"># Версия формата liblp и флаги заголовка.</span>
+version = 10.2
+flags = virtual_ab
+
+[device]
+name = super
+size = 16 MiB
+first_data = 1 MiB
+alignment = 1 MiB
+
+[group main]
+maximum = 0
+
+[group qti_dynamic_partitions_a]
+maximum = 8 MiB
+
+[partition system_a]
+group = main
+attributes = readonly
+image = partitions/system_a.img
+extent = 1 MiB @ 1 MiB
+
+[partition vendor_a]
+group = main
+attributes = readonly
+image = partitions/vendor_a.img
+extent = 300 KiB @ 2 MiB
+extent = 4 KiB zero
+
+[partition product_a]
+group = qti_dynamic_partitions_a
+attributes = readonly
+image = partitions/product_a.img
+extent = 500 KiB @ 4 MiB</pre>
+
+<h2>Размеры</h2>
+
+<p>Любое значение размера можно писать по-разному &mdash; результат одинаковый:</p>
+
+<table>
+<tr><th>Запись</th><th>Байт</th></tr>
+<tr><td><code>65536</code></td><td>65536</td></tr>
+<tr><td><code>64K</code></td><td>65536</td></tr>
+<tr><td><code>64 KiB</code></td><td>65536</td></tr>
+<tr><td><code>1.5 MiB</code></td><td>1572864</td></tr>
+<tr><td><code>0x10000</code></td><td>65536</td></tr>
+</table>
+
+<p>Допустимы дробные значения, если они дают целое число байт: <code>1.5 MiB</code>,
+<code>0.5 KiB</code>. Адреса и размеры extents обязаны быть кратны 512 байтам.</p>
+
+<h2>Секции</h2>
+
+<table>
+<tr><th>Секция</th><th>Ключи</th><th>Комментарий</th></tr>
+<tr><td><code>[geometry]</code></td><td><code>metadata_max_size</code>, <code>metadata_slots</code>, <code>logical_block_size</code></td><td>служебная область</td></tr>
+<tr><td><code>[metadata]</code></td><td><code>version</code>, <code>flags</code></td><td>версия <code>10.0</code>&hellip;<code>10.2</code></td></tr>
+<tr><td><code>[device]</code></td><td><code>name</code>, <code>size</code>, <code>first_data</code>, <code>alignment</code>, <code>flags</code></td><td>можно несколько: <code>[device 1]</code></td></tr>
+<tr><td><code>[group имя]</code></td><td><code>maximum</code>, <code>flags</code></td><td><code>maximum = 0</code> &mdash; без лимита</td></tr>
+<tr><td><code>[partition имя]</code></td><td><code>group</code>, <code>attributes</code>, <code>image</code>, <code>sha256</code>, <code>extent</code></td><td>extents перечисляются строками подряд</td></tr>
+</table>
+
+<h2>Флаги словами</h2>
+
+<table>
+<tr><th>Где</th><th>Значения</th></tr>
+<tr><td>metadata</td><td><code>virtual_ab</code>, <code>overlays</code>, <code>none</code></td></tr>
+<tr><td>device</td><td><code>slot_suffixed</code>, <code>none</code></td></tr>
+<tr><td>group</td><td><code>slot_suffixed</code>, <code>none</code></td></tr>
+<tr><td>partition</td><td><code>readonly</code>, <code>slot_suffixed</code>, <code>updated</code>, <code>disabled</code></td></tr>
+</table>
+
+<p>Комбинации &mdash; через <code>|</code>: <code>attributes = readonly|slot_suffixed</code>.
+Привычное числовое значение тоже принимается: <code>flags = 0x1</code>.</p>
+
+<h2>Extents</h2>
+
+<p>Две формы записи:</p>
+
+<pre><span class="c"># обычные данные: размер @ физический адрес</span>
+extent = 300 KiB @ 2 MiB
+
+<span class="c"># «дырка» из нулей</span>
+extent = 4 KiB zero</pre>
+
+<p>Порядок строк &mdash; это порядок extents в таблице. Первый extent раздела всегда
+начинается с логического нуля, поэтому сумма размеров равна размеру образа раздела.</p>
+
+<h2>Правила правки</h2>
+
+<ul>
+<li><b>Изменился только размер группы</b> &mdash; правится <code>maximum</code>, сборка
+<code>exact</code> проходит без изменений раскладки.</li>
+<li><b>Вырос раздел</b> &mdash; либо <code>make --layout auto</code> (разложит заново),
+либо поправить <code>extent</code> вручную: увеличить размер у последнего extента и сдвинуть
+адреса следующих, чтобы не было пересечений.</li>
+<li><b>Хотите зафиксировать auto-раскладку в проекте</b> &mdash;
+<code>make --layout auto --save-project</code>.</li>
+<li><b>Поменяли образы</b> &mdash; <code>superx refresh</code>, чтобы обновить
+<code>sha256</code>.</li>
+</ul>
+
+<div class="warn">Не удаляйте и не переставляйте секции без необходимости: порядок секций
+<code>[partition]</code> и строк <code>extent</code> определяет порядок записей в таблицах
+метаданных. Для побайтового совпадения он должен остаться прежним.</div>
+
+<h2>Совместимость</h2>
+
+<p>Файлы старой версии (<code>superx-project 1</code>, всё в секторах и с
+<code>index=</code>) по-прежнему читаются. При следующей сборке проект перезапишется
+в новом формате. Новый файл начинается со строки <code>superx-project 2</code>.</p>
+
+<h2>Проверка проекта</h2>
+
+<p>После правки полезно выполнить <code>dump</code> собранного образа или
+<code>verify --project</code>: утилита сама сообщит о пересечениях extents, выходе за
+границы устройства и переполнении групп.</p>
+
+<div class="footer">superx 1.0 &mdash; справка. См. также: <a href="commands.html">команды</a>,
+<a href="examples.html">примеры</a>.</div>
+</div>
+</body></html>

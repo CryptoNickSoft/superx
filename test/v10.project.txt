@@ -1,0 +1,42 @@
+# Тот же образ, но метаданные версии 10.0: заголовок 128 байт, без флагов.
+superx-project 2
+
+[geometry]
+metadata_max_size = 64 KiB
+metadata_slots = 2
+logical_block_size = 4 KiB
+
+[metadata]
+version = 10.0
+flags = none
+
+[device]
+name = super
+size = 16 MiB
+first_data = 1 MiB
+alignment = 1 MiB
+
+[group main]
+maximum = 0
+
+[group qti_dynamic_partitions_a]
+maximum = 8 MiB
+
+[partition system_a]
+group = main
+attributes = readonly
+image = partitions/system_a.img
+extent = 1 MiB @ 1 MiB
+
+[partition vendor_a]
+group = main
+attributes = readonly
+image = partitions/vendor_a.img
+extent = 300 KiB @ 2 MiB
+extent = 4 KiB zero
+
+[partition product_a]
+group = qti_dynamic_partitions_a
+attributes = readonly
+image = partitions/product_a.img
+extent = 500 KiB @ 4 MiB

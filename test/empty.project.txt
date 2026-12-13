@@ -1,0 +1,23 @@
+# super_empty: только метаданные, ни одного раздела.
+superx-project 2
+
+[geometry]
+metadata_max_size = 64 KiB
+metadata_slots = 2
+logical_block_size = 4 KiB
+
+[metadata]
+version = 10.2
+flags = virtual_ab
+
+[device]
+name = super
+size = 8 MiB
+first_data = 1 MiB
+alignment = 1 MiB
+
+[group main]
+maximum = 0
+
+[group qti_dynamic_partitions_a]
+maximum = 0
