@@ -1,4 +1,4 @@
-#include "commands.h"
+﻿#include "commands.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -19,16 +19,27 @@
 
 namespace superx {
 
-const char* kVersion = "1.3";
+const char* kVersion = "1.4";
 
 namespace {
 
 constexpr size_t kCopyBuffer = 4u << 20;
 
+bool ProgressToPipe() {
+  static int value = -1;
+  if (value < 0) {
+    char buf[8] = {0};
+    DWORD n = GetEnvironmentVariableA("SUPERX_PROGRESS", buf, (DWORD)sizeof(buf));
+    value = (n > 0 && buf[0] != '0') ? 1 : 0;
+  }
+  return value == 1;
+}
+
 class Progress {
  public:
   explicit Progress(uint64_t total) : total_(total), last_(GetTickCount64()) {
-    active_ = total_ > 0 && StdoutIsConsole();
+    pipe_ = ProgressToPipe();
+    active_ = total_ > 0 && (pipe_ || StdoutIsConsole());
   }
   ~Progress() { Finish(); }
 
@@ -43,7 +54,7 @@ class Progress {
 
   void Finish() {
     if (!active_ || !shown_) return;
-    Print("\r" + std::string(72, ' ') + "\r");
+    if (!pipe_) Print("\r" + std::string(72, ' ') + "\r");
     shown_ = false;
   }
 
@@ -51,8 +62,14 @@ class Progress {
   void Show() {
     unsigned percent = total_ == 0 ? 100 : (unsigned)((done_ * 100) / total_);
     if (percent > 100) percent = 100;
-    Print(Str("\r  %3u%%  %s из %s", percent, HumanSize(done_).c_str(),
-              HumanSize(total_).c_str()));
+    if (pipe_) {
+      std::fprintf(stderr, "@progress %llu %llu\n", (unsigned long long)done_,
+                   (unsigned long long)total_);
+      std::fflush(stderr);
+    } else {
+      Print(Str("\r  %3u%%  %s из %s", percent, HumanSize(done_).c_str(),
+                HumanSize(total_).c_str()));
+    }
     shown_ = true;
   }
 
@@ -61,6 +78,7 @@ class Progress {
   uint64_t last_ = 0;
   bool active_ = false;
   bool shown_ = false;
+  bool pipe_ = false;
 };
 
 bool SamePath(const std::string& a, const std::string& b);
