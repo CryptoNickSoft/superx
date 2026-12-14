@@ -1,8 +1,8 @@
 ﻿1 ICON "assets\\superx.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,4,0,0
-PRODUCTVERSION 1,4,0,0
+FILEVERSION 1,5,0,0
+PRODUCTVERSION 1,5,0,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -11,11 +11,11 @@ BEGIN
     BLOCK "040904b0"
     BEGIN
       VALUE "FileDescription", "superx - Android super partition packer"
-      VALUE "FileVersion", "1.4"
+      VALUE "FileVersion", "1.5"
       VALUE "InternalName", "superx"
       VALUE "OriginalFilename", "superx.exe"
       VALUE "ProductName", "superx"
-      VALUE "ProductVersion", "1.4"
+      VALUE "ProductVersion", "1.5"
     END
   END
   BLOCK "VarFileInfo"

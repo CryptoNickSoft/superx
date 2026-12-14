@@ -19,7 +19,7 @@
 
 namespace superx {
 
-const char* kVersion = "1.4";
+const char* kVersion = "1.5";
 
 namespace {
 
@@ -517,7 +517,7 @@ void PrintHelp() {
 }
 
 int CmdDump(const std::vector<std::string>& args) {
-  ParsedArgs parsed = ParseArgs(args, {"slot"}, {"no-check", "help"});
+  ParsedArgs parsed = ParseArgs(args, {"slot"}, {"no-check", "tsv", "help"});
   if (!parsed.error.empty()) {
     PrintErr(parsed.error);
     return 2;
@@ -551,6 +551,33 @@ int CmdDump(const std::vector<std::string>& args) {
   if (!LoadMeta(sup, slot, check, meta, checksum_ok, serialized_size, err)) {
     PrintErr(err);
     return 1;
+  }
+
+  if (parsed.switches.count("tsv") != 0) {
+    for (const auto& dev : meta.block_devices) {
+      PrintLine(Str("@device\t%s\t%llu\t%llu\t%llu",
+                    NameOf(dev.partition_name, sizeof(dev.partition_name)).c_str(),
+                    (unsigned long long)dev.size,
+                    (unsigned long long)(dev.first_logical_sector * kSectorSize),
+                    (unsigned long long)dev.alignment));
+    }
+    for (const auto& grp : meta.groups) {
+      PrintLine(Str("@group\t%s\t%llu\t%u", NameOf(grp.name, sizeof(grp.name)).c_str(),
+                    (unsigned long long)grp.maximum_size, (unsigned)grp.flags));
+    }
+    for (size_t i = 0; i < meta.partitions.size(); ++i) {
+      const auto& part = meta.partitions[i];
+      std::string group;
+      if (part.group_index < meta.groups.size()) {
+        group = NameOf(meta.groups[part.group_index].name,
+                       sizeof(meta.groups[part.group_index].name));
+      }
+      PrintLine(Str("@partition\t%s\t%s\t%llu\t%u\t%u",
+                    NameOf(part.name, sizeof(part.name)).c_str(), group.c_str(),
+                    (unsigned long long)PartitionSizeBytes(meta, i), (unsigned)part.attributes,
+                    (unsigned)part.num_extents));
+    }
+    return 0;
   }
 
   const uint64_t device_size = DeclaredDeviceSize(sup, meta);
