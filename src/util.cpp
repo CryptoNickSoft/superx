@@ -58,6 +58,11 @@ void InitConsole() {
   SetConsoleCP(CP_UTF8);
 }
 
+bool StdoutIsConsole() {
+  DWORD mode = 0;
+  return GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mode) != 0;
+}
+
 namespace {
 
 void WriteToConsole(HANDLE handle, FILE* file, const std::string& text) {
@@ -364,6 +369,39 @@ std::vector<std::string> ListDirectory(const std::string& dir) {
   } while (FindNextFileW(handle, &data));
   FindClose(handle);
   return names;
+}
+
+bool GetVolumeInfo(const std::string& path, std::string& fs_name, uint64_t& free_bytes,
+                   uint64_t& total_bytes, std::string& err) {
+  wchar_t full[32768];
+  DWORD n = GetFullPathNameW(Utf8ToWide(path).c_str(), 32768, full, nullptr);
+  if (n == 0 || n >= 32768) {
+    err = "не удалось определить полный путь: " + path;
+    return false;
+  }
+  if (n < 3 || full[1] != L':') {
+    err = "не удалось определить диск для пути: " + path;
+    return false;
+  }
+  const std::wstring root(full, 3);
+  wchar_t fs[MAX_PATH + 1] = {0};
+  DWORD flags = 0;
+  DWORD max_component = 0;
+  if (!GetVolumeInformationW(root.c_str(), nullptr, 0, nullptr, &max_component, &flags, fs,
+                             MAX_PATH + 1)) {
+    err = "не удалось получить сведения о томе: " + path;
+    return false;
+  }
+  fs_name = WideToUtf8(fs);
+  ULARGE_INTEGER free_li{};
+  ULARGE_INTEGER total_li{};
+  if (!GetDiskFreeSpaceExW(root.c_str(), &free_li, &total_li, nullptr)) {
+    err = "не удалось узнать свободное место: " + path;
+    return false;
+  }
+  free_bytes = free_li.QuadPart;
+  total_bytes = total_li.QuadPart;
+  return true;
 }
 
 std::string PathJoin(const std::string& a, const std::string& b) {

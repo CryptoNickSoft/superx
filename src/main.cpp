@@ -57,7 +57,7 @@ int main() {
     return 0;
   }
   if (command == "dump" || command == "info") return superx::CmdDump(rest);
-  if (command == "unpack" || command == "extract") return superx::CmdUnpack(rest);
+  if (command == "unpack") return superx::CmdUnpack(rest);
   if (command == "make" || command == "pack" || command == "build") return superx::CmdMake(rest);
   if (command == "verify" || command == "check") return superx::CmdVerify(rest);
   if (command == "refresh" || command == "rehash" || command == "update")
@@ -66,6 +66,8 @@ int main() {
   if (command == "split" || command == "parts") return superx::CmdSplit(rest);
   if (command == "remove" || command == "rm" || command == "delete")
     return superx::CmdRemove(rest);
+  if (command == "extract" || command == "get") return superx::CmdExtract(rest);
+  if (command == "doctor" || command == "env") return superx::CmdDoctor(rest);
   if (command == "selftest") return superx::CmdSelftest(rest);
 
   superx::PrintErr("неизвестная команда: " + args[0]);

@@ -1,5 +1,10 @@
 #include "commands.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include <algorithm>
 #include <cstring>
 #include <map>
@@ -14,11 +19,51 @@
 
 namespace superx {
 
-const char* kVersion = "1.2";
+const char* kVersion = "1.3";
 
 namespace {
 
 constexpr size_t kCopyBuffer = 4u << 20;
+
+class Progress {
+ public:
+  explicit Progress(uint64_t total) : total_(total), last_(GetTickCount64()) {
+    active_ = total_ > 0 && StdoutIsConsole();
+  }
+  ~Progress() { Finish(); }
+
+  void Add(uint64_t bytes) {
+    done_ += bytes;
+    if (!active_) return;
+    const uint64_t now = GetTickCount64();
+    if (now - last_ < 150 && done_ < total_) return;
+    last_ = now;
+    Show();
+  }
+
+  void Finish() {
+    if (!active_ || !shown_) return;
+    Print("\r" + std::string(72, ' ') + "\r");
+    shown_ = false;
+  }
+
+ private:
+  void Show() {
+    unsigned percent = total_ == 0 ? 100 : (unsigned)((done_ * 100) / total_);
+    if (percent > 100) percent = 100;
+    Print(Str("\r  %3u%%  %s из %s", percent, HumanSize(done_).c_str(),
+              HumanSize(total_).c_str()));
+    shown_ = true;
+  }
+
+  uint64_t total_ = 0;
+  uint64_t done_ = 0;
+  uint64_t last_ = 0;
+  bool active_ = false;
+  bool shown_ = false;
+};
+
+bool SamePath(const std::string& a, const std::string& b);
 
 struct ParsedArgs {
   std::vector<std::string> positional;
@@ -206,13 +251,14 @@ uint64_t DeclaredDeviceSize(const SuperImage& sup, const Meta& meta) {
 }
 
 bool CopyAndHash(Source& src, uint64_t src_offset, File& dst, uint64_t dst_offset, uint64_t length,
-                 Sha256* hash, std::string& err) {
+                 Sha256* hash, Progress* progress, std::string& err) {
   std::vector<uint8_t> buf(kCopyBuffer);
   while (length > 0) {
     size_t take = (size_t)std::min<uint64_t>(length, buf.size());
     if (!src.ReadAt(src_offset, buf.data(), take, err)) return false;
     if (hash != nullptr) hash->Update(buf.data(), take);
     if (!dst.WriteAt(dst_offset, buf.data(), take, err)) return false;
+    if (progress != nullptr) progress->Add(take);
     src_offset += take;
     dst_offset += take;
     length -= take;
@@ -343,7 +389,7 @@ bool ReadFromSegments(const std::vector<Segment>& segments,
 
 bool WriteRawSegments(const std::vector<Segment>& segments,
                       const std::vector<std::unique_ptr<File>>& images, File& out,
-                      std::string& err) {
+                      Progress* progress, std::string& err) {
   std::vector<uint8_t> buf(kCopyBuffer);
   for (const auto& seg : segments) {
     uint64_t remaining = seg.length;
@@ -356,6 +402,7 @@ bool WriteRawSegments(const std::vector<Segment>& segments,
       if (!img.ReadAt(src_off, buf.data(), take, got, err)) return false;
       if (got == 0) break;
       if (!out.WriteAt(dst_off, buf.data(), got, err)) return false;
+      if (progress != nullptr) progress->Add(got);
       src_off += got;
       dst_off += got;
       remaining -= got;
@@ -419,17 +466,19 @@ void PrintHelp() {
             " — разборка и сборка раздела Android Super (dynamic partitions)");
   PrintLine("");
   PrintLine("Использование:");
-  PrintLine("  superx dump   <super.img> [--slot N] [--no-check]");
-  PrintLine("  superx unpack <super.img> -o <каталог> [--slot N] [--suffix] [--no-images] "
+  PrintLine("  superx dump   <super.img> [--slot N|all] [--no-check]");
+  PrintLine("  superx unpack <super.img> -o <каталог> [--slot N] [--suffix] [--only <разделы>] "
             "[--hash] [--no-check] [--force]");
+  PrintLine("  superx extract <super.img> <раздел> -o <файл> [--slot N] [--force]");
   PrintLine("  superx make   <проект.txt> -o <super.img> [--layout exact|auto] [--device-size N|auto]");
-  PrintLine("                [--sparse] [--template <образ>] [--check-images] [--no-grow-groups] "
-            "[--force]");
+  PrintLine("                [--sparse] [--template <образ>] [--dry-run] [--check-images] "
+            "[--no-grow-groups] [--save-project] [--force]");
   PrintLine("  superx verify <super.img> [--project <проект.txt>] [--against <образ>] [--slot N]");
   PrintLine("  superx refresh <проект.txt>");
   PrintLine("  superx join   <часть.0> [-o <образ>] [--manifest <файл>] [--no-manifest] [--force]");
   PrintLine("  superx split  <образ> -o <префикс> [--part-size N | --manifest <файл>] [--force]");
   PrintLine("  superx remove <проект.txt> <раздел> [<раздел> ...]");
+  PrintLine("  superx doctor [<путь>]");
   PrintLine("  superx selftest");
   PrintLine("");
   PrintLine("  --hash            считать sha256 каждого раздела при распаковке (медленнее)");
@@ -456,14 +505,17 @@ int CmdDump(const std::vector<std::string>& args) {
     return 2;
   }
   if (parsed.switches.count("help") != 0 || parsed.positional.empty()) {
-    PrintLine("superx dump <super.img> [--slot N] [--no-check]");
+    PrintLine("superx dump <super.img> [--slot N|all] [--no-check]");
     return parsed.positional.empty() ? 2 : 0;
   }
 
   const bool check = parsed.switches.count("no-check") == 0;
+  bool all_slots = false;
+  auto slot_it = parsed.values.find("slot");
+  if (slot_it != parsed.values.end() && ToLower(Trim(slot_it->second)) == "all") all_slots = true;
   uint32_t slot = 0;
   std::string err;
-  if (!ParseSlotOption(parsed, slot, err)) {
+  if (!all_slots && !ParseSlotOption(parsed, slot, err)) {
     PrintErr(err);
     return 2;
   }
@@ -503,6 +555,35 @@ int CmdDump(const std::vector<std::string>& args) {
   PrintLine(Str("  конец области метаданных: сектор %llu (%s)",
                 (unsigned long long)MetadataEndSector(sup.geometry),
                 HumanSize(TotalMetadataSize(sup.geometry)).c_str()));
+
+  if (all_slots) {
+    PrintLine(Str("слоты метаданных: %u", (unsigned)sup.geometry.metadata_slot_count));
+    for (uint32_t s = 0; s < sup.geometry.metadata_slot_count; ++s) {
+      Meta slot_meta;
+      bool slot_ok = false;
+      uint32_t slot_used = 0;
+      std::string slot_err;
+      if (s == slot) {
+        slot_meta = meta;
+        slot_ok = checksum_ok;
+        slot_used = serialized_size;
+      } else if (!LoadMeta(sup, s, check, slot_meta, slot_ok, slot_used, slot_err)) {
+        PrintLine(Str("  [%u] нет метаданных: %s", (unsigned)s, slot_err.c_str()));
+        continue;
+      }
+      uint64_t slot_total = 0;
+      for (size_t i = 0; i < slot_meta.partitions.size(); ++i) {
+        slot_total += PartitionSizeBytes(slot_meta, i);
+      }
+      PrintLine(Str("  [%u] 10.%u, flags=0x%x, таблицы %llu байт, контрольные суммы %s, "
+                    "разделов %u, %s",
+                    (unsigned)s, (unsigned)slot_meta.minor_version, (unsigned)slot_meta.flags,
+                    (unsigned long long)(slot_used - slot_meta.header_size),
+                    slot_ok ? "OK" : "НЕ СОВПАЛИ", (unsigned)slot_meta.partitions.size(),
+                    HumanSize(slot_total).c_str()));
+    }
+    PrintLine("");
+  }
 
   PrintLine(Str("метаданные слота %u: версия 10.%u, заголовок %u, flags=0x%x, таблицы %llu байт, "
                 "контрольные суммы %s",
@@ -587,7 +668,7 @@ int CmdDump(const std::vector<std::string>& args) {
 }
 
 int CmdUnpack(const std::vector<std::string>& args) {
-  ParsedArgs parsed = ParseArgs(args, {"output", "slot"},
+  ParsedArgs parsed = ParseArgs(args, {"output", "slot", "only"},
                                 {"no-images", "no-check", "suffix", "force", "hash", "help"});
   if (!parsed.error.empty()) {
     PrintErr(parsed.error);
@@ -595,8 +676,8 @@ int CmdUnpack(const std::vector<std::string>& args) {
   }
   if (parsed.switches.count("help") != 0 || parsed.positional.empty() ||
       parsed.values.count("output") == 0) {
-    PrintLine("superx unpack <super.img> -o <каталог> [--slot N] [--suffix] [--no-images] "
-              "[--hash] [--no-check] [--force]");
+    PrintLine("superx unpack <super.img> -o <каталог> [--slot N] [--suffix] [--only <разделы>] "
+              "[--no-images] [--hash] [--no-check] [--force]");
     return 2;
   }
 
@@ -605,6 +686,8 @@ int CmdUnpack(const std::vector<std::string>& args) {
   const bool suffix = parsed.switches.count("suffix") != 0;
   const bool force = parsed.switches.count("force") != 0;
   const bool want_hash = parsed.switches.count("hash") != 0;
+  const std::string only_spec =
+      parsed.values.count("only") != 0 ? parsed.values["only"] : std::string();
 
   uint32_t slot = 0;
   std::string err;
@@ -650,6 +733,31 @@ int CmdUnpack(const std::vector<std::string>& args) {
     return 1;
   }
 
+  if (!only_spec.empty()) {
+    for (const auto& token : SplitPartitionSpec(only_spec)) {
+      if (token == "*") continue;
+      bool found = false;
+      for (const auto& part : meta.partitions) {
+        if (NameOf(part.name, sizeof(part.name)) == token) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) PrintLine("предупреждение: --only: раздел «" + token + "» не найден");
+    }
+  }
+
+  uint64_t extract_total = 0;
+  if (!no_images) {
+    for (size_t i = 0; i < meta.partitions.size(); ++i) {
+      const std::string name = NameOf(meta.partitions[i].name, sizeof(meta.partitions[i].name));
+      if (only_spec.empty() || PartitionSpecMatches(only_spec, name)) {
+        extract_total += PartitionSizeBytes(meta, i);
+      }
+    }
+  }
+  Progress progress(extract_total);
+
   Project project;
   project.geometry = sup.geometry;
   project.meta = meta;
@@ -671,11 +779,13 @@ int CmdUnpack(const std::vector<std::string>& args) {
       file_name += SlotSuffix(slot);
     }
     const uint64_t size = PartitionSizeBytes(meta, i);
+    const bool selected = only_spec.empty() || PartitionSpecMatches(only_spec, name);
 
-    if (no_images) {
+    if (no_images || !selected) {
       project.image[i].clear();
       project.image_sha[i].clear();
-      PrintLine(Str("  %s: %s, метаданные без образа", name.c_str(), HumanSize(size).c_str()));
+      PrintLine(Str("  %s: %s, %s", name.c_str(), HumanSize(size).c_str(),
+                    no_images ? "метаданные без образа" : "пропущен (--only)"));
       continue;
     }
 
@@ -699,12 +809,13 @@ int CmdUnpack(const std::vector<std::string>& args) {
       const uint64_t bytes = ext.num_sectors * kSectorSize;
       if (ext.target_type == kTargetLinear) {
         if (!CopyAndHash(sup.source, ext.target_data * kSectorSize, out, logical, bytes, hash_ptr,
-                         err)) {
+                         &progress, err)) {
           PrintErr(err);
           return 1;
         }
-      } else if (hash_ptr != nullptr) {
-        HashZeros(hash, bytes);
+      } else {
+        if (hash_ptr != nullptr) HashZeros(hash, bytes);
+        progress.Add(bytes);
       }
       logical += bytes;
     }
@@ -726,12 +837,18 @@ int CmdUnpack(const std::vector<std::string>& args) {
     }
   }
 
+  progress.Finish();
   if (!WriteProject(project_path, project, err)) {
     PrintErr(err);
     return 1;
   }
+  size_t extracted = 0;
+  for (const auto& image : project.image) {
+    if (!image.empty()) ++extracted;
+  }
   PrintLine("проект: " + project_path);
-  PrintLine(Str("готово: %u разделов", (unsigned)meta.partitions.size()));
+  PrintLine(Str("готово: %u разделов, извлечено образов: %zu",
+                (unsigned)meta.partitions.size(), extracted));
   return 0;
 }
 
@@ -739,7 +856,7 @@ int CmdMake(const std::vector<std::string>& args) {
   ParsedArgs parsed =
       ParseArgs(args, {"output", "layout", "device-size", "template"},
                 {"sparse", "force", "no-check", "check-images", "no-grow-groups", "save-project",
-                 "help"},
+                 "dry-run", "help"},
                 {"rw", "ro"});
   if (!parsed.error.empty()) {
     PrintErr(parsed.error);
@@ -747,8 +864,8 @@ int CmdMake(const std::vector<std::string>& args) {
   }
   if (parsed.switches.count("help") != 0 || parsed.positional.empty() ||
       parsed.values.count("output") == 0) {
-    PrintLine("superx make <проект.txt> -o <super.img> [--layout exact|auto] [--device-size N] "
-              "[--sparse] [--template <образ>] [--force]");
+    PrintLine("superx make <проект.txt> -o <super.img> [--layout exact|auto] [--device-size N|auto] "
+              "[--sparse] [--template <образ>] [--dry-run] [--force]");
     return 2;
   }
 
@@ -757,6 +874,7 @@ int CmdMake(const std::vector<std::string>& args) {
   const std::string out_path = parsed.values["output"];
   const bool sparse = parsed.switches.count("sparse") != 0;
   const bool force = parsed.switches.count("force") != 0;
+  const bool dry_run = parsed.switches.count("dry-run") != 0;
 
   std::string layout = "exact";
   auto layout_it = parsed.values.find("layout");
@@ -766,7 +884,7 @@ int CmdMake(const std::vector<std::string>& args) {
     return 2;
   }
 
-  if (FileExists(out_path) && !force) {
+  if (!dry_run && FileExists(out_path) && !force) {
     PrintErr("файл уже существует (используйте --force): " + out_path);
     return 1;
   }
@@ -1039,6 +1157,27 @@ int CmdMake(const std::vector<std::string>& args) {
     return 1;
   }
 
+  if (dry_run) {
+    uint64_t high = TotalMetadataSize(project.geometry);
+    for (const auto& ext : meta.extents) {
+      if (ext.target_type != kTargetLinear) continue;
+      high = std::max(high, (ext.target_data + ext.num_sectors) * kSectorSize);
+    }
+    PrintLine("сухой прогон: образ не записывается");
+    PrintLine(Str("  размер устройства: %s", HumanSize(device_size).c_str()));
+    PrintLine(Str("  first_data: %s",
+                  HumanSize(meta.block_devices[0].first_logical_sector * kSectorSize).c_str()));
+    PrintLine(Str("  метаданные: %llu байт", (unsigned long long)serialized.size()));
+    PrintLine(Str("  данные заканчиваются на %s", HumanSize(high).c_str()));
+    for (size_t i = 0; i < meta.partitions.size(); ++i) {
+      const std::string name = NameOf(meta.partitions[i].name, sizeof(meta.partitions[i].name));
+      PrintLine(Str("  %s: %s, extents=%u", name.c_str(),
+                    HumanSize(PartitionSizeBytes(meta, i)).c_str(),
+                    (unsigned)meta.partitions[i].num_extents));
+    }
+    return 0;
+  }
+
   const std::vector<Segment> segments = BuildSegments(meta);
 
   bool use_template = false;
@@ -1107,10 +1246,14 @@ int CmdMake(const std::vector<std::string>& args) {
       PrintErr(err);
       return 1;
     }
-    if (!WriteRawSegments(segments, images, out, err)) {
+    uint64_t data_total = 0;
+    for (const auto& seg : segments) data_total += seg.length;
+    Progress progress(data_total);
+    if (!WriteRawSegments(segments, images, out, &progress, err)) {
       PrintErr(err);
       return 1;
     }
+    progress.Finish();
     uint64_t high = 0;
     for (const auto& seg : segments) high = std::max(high, seg.start + seg.length);
     if (high > device_size) {
@@ -1545,6 +1688,159 @@ int CmdRefresh(const std::vector<std::string>& args) {
   return 0;
 }
 
+int CmdExtract(const std::vector<std::string>& args) {
+  ParsedArgs parsed = ParseArgs(args, {"output", "slot"}, {"force", "no-check", "help"});
+  if (!parsed.error.empty()) {
+    PrintErr(parsed.error);
+    return 2;
+  }
+  if (parsed.switches.count("help") != 0 || parsed.positional.size() < 2 ||
+      parsed.values.count("output") == 0) {
+    PrintLine("superx extract <super.img> <раздел> -o <файл> [--slot N] [--force] [--no-check]");
+    return 2;
+  }
+
+  const bool check = parsed.switches.count("no-check") == 0;
+  const std::string image_path = parsed.positional[0];
+  const std::string name = parsed.positional[1];
+  const std::string out_path = parsed.values["output"];
+
+  uint32_t slot = 0;
+  std::string err;
+  if (!ParseSlotOption(parsed, slot, err)) {
+    PrintErr(err);
+    return 2;
+  }
+
+  SuperImage sup;
+  if (!OpenSuper(image_path, check, sup, err)) {
+    PrintErr(err);
+    return 1;
+  }
+
+  Meta meta;
+  bool checksum_ok = false;
+  uint32_t serialized_size = 0;
+  if (!LoadMeta(sup, slot, check, meta, checksum_ok, serialized_size, err)) {
+    PrintErr(err);
+    return 1;
+  }
+
+  size_t index = meta.partitions.size();
+  for (size_t i = 0; i < meta.partitions.size(); ++i) {
+    if (NameOf(meta.partitions[i].name, sizeof(meta.partitions[i].name)) == name) {
+      index = i;
+      break;
+    }
+  }
+  if (index == meta.partitions.size()) {
+    PrintErr("раздел не найден: " + name);
+    return 1;
+  }
+  if (SamePath(out_path, image_path)) {
+    PrintErr("выходной файл совпадает с образом: " + out_path);
+    return 1;
+  }
+  if (FileExists(out_path) && parsed.switches.count("force") == 0) {
+    PrintErr("файл уже существует (используйте --force): " + out_path);
+    return 1;
+  }
+
+  const auto& part = meta.partitions[index];
+  const uint64_t size = PartitionSizeBytes(meta, index);
+  File out;
+  if (!out.Create(out_path, true, err)) {
+    PrintErr(err);
+    return 1;
+  }
+  if (!out.SetSize(size, true, err)) {
+    PrintErr(err);
+    return 1;
+  }
+
+  Progress progress(size);
+  uint64_t logical = 0;
+  for (uint32_t e = 0; e < part.num_extents; ++e) {
+    const auto& ext = meta.extents[part.first_extent_index + e];
+    const uint64_t bytes = ext.num_sectors * kSectorSize;
+    if (ext.target_type == kTargetLinear) {
+      if (!CopyAndHash(sup.source, ext.target_data * kSectorSize, out, logical, bytes, nullptr,
+                       &progress, err)) {
+        PrintErr(err);
+        return 1;
+      }
+    } else {
+      if (!WriteZeros(out, logical, bytes, err)) {
+        PrintErr(err);
+        return 1;
+      }
+      progress.Add(bytes);
+    }
+    logical += bytes;
+  }
+  progress.Finish();
+  if (!out.Sync(err)) {
+    PrintErr(err);
+    return 1;
+  }
+  out.Close();
+
+  PrintLine(Str("%s: %s, extents=%u", name.c_str(), HumanSize(size).c_str(),
+                (unsigned)part.num_extents));
+  PrintLine("файл: " + out_path);
+  return 0;
+}
+
+int CmdDoctor(const std::vector<std::string>& args) {
+  ParsedArgs parsed = ParseArgs(args, {}, {"help"});
+  if (!parsed.error.empty()) {
+    PrintErr(parsed.error);
+    return 2;
+  }
+  if (parsed.switches.count("help") != 0) {
+    PrintLine("superx doctor [<путь>] — проверка окружения");
+    return 0;
+  }
+
+  const std::string target = parsed.positional.empty() ? std::string(".") : parsed.positional[0];
+  const std::string dir = FileExists(target) ? DirName(target) : target;
+
+  int warnings = 0;
+  PrintLine("superx " + std::string(kVersion));
+  PrintLine(Str("  сборка: %s", sizeof(void*) == 8 ? "x64" : "x86"));
+  const UINT cp = GetConsoleOutputCP();
+  if (cp == CP_UTF8) {
+    PrintLine("  консоль: UTF-8 (65001)");
+  } else {
+    PrintLine(Str("  консоль: кодовая страница %u, вывод идёт через консольный API",
+                  (unsigned)cp));
+  }
+  PrintLine("  каталог: " + (dir.empty() ? std::string(".") : dir));
+
+  std::string fs;
+  uint64_t free_bytes = 0;
+  uint64_t total_bytes = 0;
+  std::string err;
+  if (!GetVolumeInfo(dir.empty() ? "." : dir, fs, free_bytes, total_bytes, err)) {
+    PrintErr(err);
+    return 1;
+  }
+  PrintLine("  файловая система: " + fs);
+  PrintLine(Str("  свободно: %s из %s", HumanSize(free_bytes).c_str(),
+                HumanSize(total_bytes).c_str()));
+  const std::string fs_lower = ToLower(fs);
+  if (fs_lower == "fat32" || fs_lower == "fat") {
+    PrintLine("  предупреждение: FAT32 — файл больше 4 ГБ создать нельзя");
+    ++warnings;
+  }
+  if (free_bytes < (uint64_t(1) << 30)) {
+    PrintLine("  предупреждение: свободно меньше 1 ГиБ");
+    ++warnings;
+  }
+  PrintLine(warnings == 0 ? "результат: OK" : Str("результат: предупреждений %d", warnings));
+  return 0;
+}
+
 namespace {
 
 bool SplitNumericSuffix(const std::string& name, std::string& base, uint32_t& index) {
@@ -1732,6 +2028,7 @@ int CmdJoin(const std::vector<std::string>& args) {
   }
 
   std::vector<uint8_t> buf(kCopyBuffer);
+  Progress progress(total);
   uint64_t offset = 0;
   for (size_t i = 0; i < parts.size(); ++i) {
     File src;
@@ -1750,10 +2047,12 @@ int CmdJoin(const std::vector<std::string>& args) {
         PrintErr(err);
         return 1;
       }
+      progress.Add(take);
       done += take;
     }
     offset += sizes[i];
   }
+  progress.Finish();
   if (!out.Sync(err)) {
     PrintErr(err);
     return 1;
@@ -1872,6 +2171,7 @@ int CmdSplit(const std::vector<std::string>& args) {
   }
 
   std::vector<uint8_t> buf(kCopyBuffer);
+  Progress progress(total);
   uint64_t offset = 0;
   for (size_t i = 0; i < sizes.size(); ++i) {
     File part;
@@ -1894,6 +2194,7 @@ int CmdSplit(const std::vector<std::string>& args) {
         PrintErr(err);
         return 1;
       }
+      progress.Add(take);
       done += take;
     }
     if (!part.Sync(err)) {
@@ -1903,6 +2204,7 @@ int CmdSplit(const std::vector<std::string>& args) {
     part.Close();
     offset += sizes[i];
   }
+  progress.Finish();
 
   PrintLine(Str("частей: %zu", sizes.size()));
   PrintLine(Str("размер: %s (%llu байт)", HumanSize(total).c_str(), (unsigned long long)total));

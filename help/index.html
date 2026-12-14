@@ -7,7 +7,7 @@
 <div class="page">
 <div class="top">
   <div class="name">super<span>x</span></div>
-  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.2</div>
+  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.3</div>
 </div>
 <div class="nav">
 <a href="index.html">Обзор</a><a href="format.html">Формат super</a><a href="commands.html">Команды</a><a href="project.html">Проект</a><a href="examples.html">Примеры</a><a href="workflow.html">Сценарии</a><a href="errors.html">Ошибки</a><a href="limits.html">Ограничения</a>
@@ -25,7 +25,7 @@
 <div class="toc">
 <b>Содержание справки</b><br>
 <a href="format.html">1. Как устроен раздел super</a> &mdash; геометрия, метаданные, extents, группы<br>
-<a href="commands.html">2. Команды и ключи</a> &mdash; dump, unpack, make, verify, refresh, join, split, remove, selftest<br>
+<a href="commands.html">2. Команды и ключи</a> &mdash; dump, unpack, extract, make, verify, refresh, join, split, remove, doctor, selftest<br>
 <a href="project.html">3. Файл проекта</a> &mdash; читаемый формат раскладки<br>
 <a href="examples.html">4. Примеры</a> &mdash; от «посмотреть, что внутри» до прошивки<br>
 <a href="workflow.html">5. Типовые сценарии</a> &mdash; правка раздела, рост группы, A/B, sparse<br>
@@ -45,6 +45,9 @@
 <li><b>Части образа.</b> <code>join</code> склеивает <code>super.img.0</code>, <code>.1</code>, … с проверкой
 нумерации и запоминает границы; <code>split</code> режет пересобранный образ по ним или по заданному
 размеру. <code>remove</code> убирает раздел из проекта, когда места не хватает.</li>
+<li><b>Точечные операции.</b> <code>extract</code> достаёт один раздел, <code>unpack --only</code> — только
+нужные, <code>make --dry-run</code> показывает план без записи, <code>doctor</code> проверяет диск и
+окружение; у долгих операций есть индикатор прогресса.</li>
 <li><b>Контроль целостности.</b> SHA-256 контрольные суммы геометрии и метаданных, автоматический
 переход на резервные копии, проверка пересечений и границ.</li>
 <li><b>Группы.</b> Лимит группы можно поднять автоматически, если в super есть место.</li>
@@ -86,6 +89,6 @@ superx verify super.new.img --against super.img</span></pre>
 <code>vbmeta</code>, иначе устройство не загрузится. Подробнее &mdash; в разделе
 <a href="workflow.html">Сценарии</a>.</div>
 
-<div class="footer">superx 1.2 &mdash; справка. Сборка утилиты: <code>build.bat</code> (x64) и <code>build-x86.bat</code> (x86).</div>
+<div class="footer">superx 1.3 &mdash; справка. Сборка утилиты: <code>build.bat</code> (x64) и <code>build-x86.bat</code> (x86).</div>
 </div>
 </body></html>

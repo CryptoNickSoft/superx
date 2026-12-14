@@ -15,6 +15,8 @@ int CmdRefresh(const std::vector<std::string>& args);
 int CmdJoin(const std::vector<std::string>& args);
 int CmdSplit(const std::vector<std::string>& args);
 int CmdRemove(const std::vector<std::string>& args);
+int CmdExtract(const std::vector<std::string>& args);
+int CmdDoctor(const std::vector<std::string>& args);
 int CmdSelftest(const std::vector<std::string>& args);
 
 void PrintHelp();

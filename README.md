@@ -43,6 +43,8 @@ superx verify super.new.img --against super.img
 | `join <part.0> -o <img>` | склейка `super.img.0`, `.1`, … и список границ |
 | `split <img> -o <prefix>` | нарезка образа по границам или `--part-size` |
 | `remove <project.txt> <part>` | удалить раздел из проекта |
+| `extract <img> <part> -o <f>` | достать один раздел без проекта |
+| `doctor [<path>]` | проверить диск, место и окружение |
 | `selftest` | самопроверка (SHA-256, метаданные, sparse) |
 
 Полезные ключи:
@@ -57,7 +59,10 @@ superx verify super.new.img --against super.img
 - `unpack --hash` — считать контрольные суммы разделов (медленнее);
 - `unpack --slot N --suffix` — нужный слот A/B и суффиксы `_a`/`_b`;
 - `join --manifest f` — куда сохранить границы частей (по умолчанию `<образ>.parts.txt`);
-- `split --manifest f` / `split --part-size 2G` — резать по сохранённым границам или равными кусками.
+- `split --manifest f` / `split --part-size 2G` — резать по сохранённым границам или равными кусками;
+- `unpack --only system_a,vendor_a` — извлечь только нужные разделы;
+- `make --dry-run` — показать план сборки без записи;
+- `dump --slot all` — сводка по всем слотам метаданных.
 
 Размеры в аргументах можно писать как `65536`, `64K`, `64 KiB`, `1.5 MiB`.
 

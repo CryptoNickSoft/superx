@@ -11,6 +11,7 @@ std::wstring Utf8ToWide(const std::string& s);
 std::string Str(const char* fmt, ...);
 
 void InitConsole();
+bool StdoutIsConsole();
 void Print(const std::string& text);
 void PrintLine(const std::string& text);
 void PrintErr(const std::string& text);
@@ -32,6 +33,8 @@ bool StartsWith(const std::string& s, const std::string& prefix);
 bool FileExists(const std::string& path);
 bool DeleteFileAt(const std::string& path);
 std::vector<std::string> ListDirectory(const std::string& dir);
+bool GetVolumeInfo(const std::string& path, std::string& fs_name, uint64_t& free_bytes,
+                   uint64_t& total_bytes, std::string& err);
 std::string PathJoin(const std::string& a, const std::string& b);
 std::string DirName(const std::string& path);
 std::string BaseName(const std::string& path);

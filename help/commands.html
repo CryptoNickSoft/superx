@@ -7,7 +7,7 @@
 <div class="page">
 <div class="top">
   <div class="name">super<span>x</span></div>
-  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.2</div>
+  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.3</div>
 </div>
 <div class="nav">
 <a href="index.html">Обзор</a><a href="format.html">Формат super</a><a href="commands.html">Команды</a><a href="project.html">Проект</a><a href="examples.html">Примеры</a><a href="workflow.html">Сценарии</a><a href="errors.html">Ошибки</a><a href="limits.html">Ограничения</a>
@@ -17,15 +17,17 @@
 
 <pre>superx &lt;команда&gt; [параметры]
 
-  dump     &lt;super.img&gt; [--slot N] [--no-check]
-  unpack   &lt;super.img&gt; -o &lt;каталог&gt; [--slot N] [--suffix] [--no-images] [--hash] [--force]
+  dump     &lt;super.img&gt; [--slot N|all] [--no-check]
+  unpack   &lt;super.img&gt; -o &lt;каталог&gt; [--slot N] [--suffix] [--only &lt;разделы&gt;] [--no-images] [--hash] [--force]
+  extract  &lt;super.img&gt; &lt;раздел&gt; -o &lt;файл&gt; [--slot N] [--force] [--no-check]
   make     &lt;проект.txt&gt; -o &lt;super.img&gt; [--layout exact|auto] [--device-size N|auto] [--sparse]
-                        [--template &lt;образ&gt;] [--check-images] [--no-grow-groups] [--save-project]
+                        [--template &lt;образ&gt;] [--dry-run] [--check-images] [--no-grow-groups] [--save-project]
   verify   &lt;super.img&gt; [--project &lt;проект.txt&gt;] [--against &lt;образ&gt;] [--slot N] [--no-check]
   refresh  &lt;проект.txt&gt;
   join     &lt;часть.0&gt; [-o &lt;образ&gt;] [--manifest &lt;файл&gt;] [--no-manifest] [--force]
   split    &lt;образ&gt; -o &lt;префикс&gt; [--part-size N | --manifest &lt;файл&gt;] [--force]
   remove   &lt;проект.txt&gt; &lt;раздел&gt; [&lt;раздел&gt; ...]
+  doctor   [&lt;путь&gt;]
   selftest</pre>
 
 <p>Размеры везде можно писать в байтах или с единицами: <code>65536</code>,
@@ -38,7 +40,7 @@
 
 <table>
 <tr><th>Ключ</th><th>Смысл</th></tr>
-<tr><td><code>--slot N</code></td><td>какую копию метаданных читать (по умолчанию 0)</td></tr>
+<tr><td><code>--slot N</code></td><td>какую копию метаданных читать (по умолчанию 0); <code>all</code> &mdash; сводка по всем слотам</td></tr>
 <tr><td><code>--no-check</code></td><td>не проверять контрольные суммы (для повреждённых образов)</td></tr>
 </table>
 
@@ -75,6 +77,7 @@ block devices: 1
 <tr><td><code>-o &lt;каталог&gt;</code></td><td>куда распаковывать (обязательно)</td></tr>
 <tr><td><code>--slot N</code></td><td>читаемая копия метаданных</td></tr>
 <tr><td><code>--suffix</code></td><td>добавлять <code>_a</code>/<code>_b</code> к именам файлов, если раздел помечен <code>slot_suffixed</code></td></tr>
+<tr><td><code>--only &lt;разделы&gt;</code></td><td>извлечь только указанные разделы; остальные остаются в проекте без образов</td></tr>
 <tr><td><code>--no-images</code></td><td>только проект и метаданные, без образов</td></tr>
 <tr><td><code>--hash</code></td><td>считать SHA-256 каждого раздела и записать в проект (медленнее)</td></tr>
 <tr><td><code>--force</code></td><td>перезаписать существующий проект</td></tr>
@@ -87,6 +90,23 @@ block devices: 1
   product_a: 128.00 KiB, extents=1, sha256=ea92a8c3318218d2...
 проект: work\super.project.txt
 готово: 3 разделов</pre>
+
+<h2>extract &mdash; один раздел</h2>
+
+<p>Вытаскивает один раздел из образа, не создавая проект и не распаковывая остальные.
+Удобно, когда нужен только <code>system</code> или <code>vendor</code>.</p>
+
+<table>
+<tr><th>Ключ</th><th>Смысл</th></tr>
+<tr><td><code>-o &lt;файл&gt;</code></td><td>куда записать образ раздела (обязательно)</td></tr>
+<tr><td><code>--slot N</code></td><td>читаемая копия метаданных</td></tr>
+<tr><td><code>--force</code></td><td>перезаписать существующий файл</td></tr>
+<tr><td><code>--no-check</code></td><td>не проверять контрольные суммы</td></tr>
+</table>
+
+<pre><span class="c">&gt; superx extract super.img system_a -o system.img</span>
+system_a: 512.00 KiB, extents=1
+файл: system.img</pre>
 
 <h2>make &mdash; сборка образа</h2>
 
@@ -103,6 +123,7 @@ block devices: 1
 <tr><td><code>--check-images</code></td><td>сверить SHA-256 образов с записанными в проекте</td></tr>
 <tr><td><code>--no-grow-groups</code></td><td>не поднимать лимиты групп автоматически</td></tr>
 <tr><td><code>--save-project</code></td><td>записать фактическую раскладку обратно в проект</td></tr>
+<tr><td><code>--dry-run</code></td><td>показать план сборки (размер, адреса, разделы), ничего не записывая</td></tr>
 <tr><td><code>--force</code></td><td>перезаписать существующий файл</td></tr>
 <tr><td><code>--rw[=разделы]</code></td><td>снять атрибут readonly (без списка — у всех разделов)</td></tr>
 <tr><td><code>--ro[=разделы]</code></td><td>вернуть атрибут readonly</td></tr>
@@ -223,6 +244,22 @@ Zero-extents хешируются как нули, поэтому результат совпадает с тем, что увидит
 <p>Можно перечислить несколько разделов. Неизвестное имя &mdash; ошибка, проект при этом
 не меняется.</p>
 
+<h2>doctor &mdash; проверка окружения</h2>
+
+<p>Проверяет то, из-за чего чаще всего срывается запись: файловую систему целевого диска,
+свободное место, разрядность сборки и кодовую страницу консоли.</p>
+
+<pre><span class="c">&gt; superx doctor C:\work</span>
+superx 1.3
+  сборка: x64
+  консоль: UTF-8 (65001)
+  каталог: C:\work
+  файловая система: NTFS
+  свободно: 70.35 GiB из 237.74 GiB
+результат: OK</pre>
+
+<p>FAT32 и меньше гигабайта свободного места отмечаются предупреждением.</p>
+
 <h2>selftest &mdash; самопроверка</h2>
 
 <p>Проверяет SHA-256 на эталонных значениях, сериализацию метаданных и запись/чтение
@@ -247,7 +284,7 @@ selftest: все проверки пройдены</pre>
 <tr><td><code>3</code></td><td><code>verify</code>: найдены расхождения</td></tr>
 </table>
 
-<div class="footer">superx 1.2 &mdash; справка. См. также: <a href="project.html">файл проекта</a>,
+<div class="footer">superx 1.3 &mdash; справка. См. также: <a href="project.html">файл проекта</a>,
 <a href="examples.html">примеры</a>.</div>
 </div>
 </body></html>

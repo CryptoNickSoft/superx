@@ -12,6 +12,10 @@
     <param name="Local" value="commands.html">
   </OBJECT>
   <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="extract">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
     <param name="Name" value="make">
     <param name="Local" value="commands.html">
   </OBJECT>
@@ -33,6 +37,10 @@
   </OBJECT>
   <LI><OBJECT type="text/sitemap">
     <param name="Name" value="remove">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="doctor">
     <param name="Local" value="commands.html">
   </OBJECT>
   <LI><OBJECT type="text/sitemap">
