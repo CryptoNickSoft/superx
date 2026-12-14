@@ -117,6 +117,7 @@ uint64_t MetadataEndSector(const Geometry& geometry);
 struct Meta {
   uint16_t minor_version = kMinorVersionMax;
   uint32_t flags = 0;
+  uint32_t header_size = 0;
   std::vector<LpBlockDeviceRaw> block_devices;
   std::vector<LpGroupRaw> groups;
   std::vector<LpPartitionRaw> partitions;

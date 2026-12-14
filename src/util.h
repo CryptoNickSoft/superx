@@ -31,6 +31,7 @@ bool StartsWith(const std::string& s, const std::string& prefix);
 
 bool FileExists(const std::string& path);
 bool DeleteFileAt(const std::string& path);
+std::vector<std::string> ListDirectory(const std::string& dir);
 std::string PathJoin(const std::string& a, const std::string& b);
 std::string DirName(const std::string& path);
 std::string BaseName(const std::string& path);

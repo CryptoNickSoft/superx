@@ -62,6 +62,10 @@ int main() {
   if (command == "verify" || command == "check") return superx::CmdVerify(rest);
   if (command == "refresh" || command == "rehash" || command == "update")
     return superx::CmdRefresh(rest);
+  if (command == "join" || command == "concat" || command == "merge") return superx::CmdJoin(rest);
+  if (command == "split" || command == "parts") return superx::CmdSplit(rest);
+  if (command == "remove" || command == "rm" || command == "delete")
+    return superx::CmdRemove(rest);
   if (command == "selftest") return superx::CmdSelftest(rest);
 
   superx::PrintErr("неизвестная команда: " + args[0]);

@@ -7,7 +7,7 @@
 <div class="page">
 <div class="top">
   <div class="name">super<span>x</span></div>
-  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.1</div>
+  <div class="sub">разборка и сборка раздела Android Super &mdash; справка 1.2</div>
 </div>
 <div class="nav">
 <a href="index.html">Обзор</a><a href="format.html">Формат super</a><a href="commands.html">Команды</a><a href="project.html">Проект</a><a href="examples.html">Примеры</a><a href="workflow.html">Сценарии</a><a href="errors.html">Ошибки</a><a href="limits.html">Ограничения</a>
@@ -19,10 +19,13 @@
 
   dump     &lt;super.img&gt; [--slot N] [--no-check]
   unpack   &lt;super.img&gt; -o &lt;каталог&gt; [--slot N] [--suffix] [--no-images] [--hash] [--force]
-  make     &lt;проект.txt&gt; -o &lt;super.img&gt; [--layout exact|auto] [--device-size N] [--sparse]
+  make     &lt;проект.txt&gt; -o &lt;super.img&gt; [--layout exact|auto] [--device-size N|auto] [--sparse]
                         [--template &lt;образ&gt;] [--check-images] [--no-grow-groups] [--save-project]
   verify   &lt;super.img&gt; [--project &lt;проект.txt&gt;] [--against &lt;образ&gt;] [--slot N] [--no-check]
   refresh  &lt;проект.txt&gt;
+  join     &lt;часть.0&gt; [-o &lt;образ&gt;] [--manifest &lt;файл&gt;] [--no-manifest] [--force]
+  split    &lt;образ&gt; -o &lt;префикс&gt; [--part-size N | --manifest &lt;файл&gt;] [--force]
+  remove   &lt;проект.txt&gt; &lt;раздел&gt; [&lt;раздел&gt; ...]
   selftest</pre>
 
 <p>Размеры везде можно писать в байтах или с единицами: <code>65536</code>,
@@ -45,7 +48,7 @@ superx 1.0
   контейнер: Android sparse (блок 4096), логический размер 16.00 MiB, на диске 920.18 KiB
 геометрия: metadata_max_size=65536, слотов=2, logical_block_size=4096, struct=52, контрольная сумма OK
   конец области метаданных: сектор 536 (268.00 KiB)
-метаданные слота 0: версия 10.2, заголовок 256, flags=0x1, таблицы 668 байт, контрольные суммы OK
+метаданные слота 0: версия 10.2, заголовок 256, flags=0x1, таблицы 412 байт, контрольные суммы OK
 block devices: 1
   [0] super: размер 16.00 MiB, first_logical_sector=2048 (1.00 MiB), alignment=1.00 MiB
 группы: 2
@@ -94,7 +97,7 @@ block devices: 1
 <tr><td><code>-o &lt;файл&gt;</code></td><td>имя выходного образа (обязательно)</td></tr>
 <tr><td><code>--layout exact</code></td><td>по умолчанию: раскладка берётся из проекта без изменений</td></tr>
 <tr><td><code>--layout auto</code></td><td>разложить разделы заново с выравниванием (нужно, если размеры изменились)</td></tr>
-<tr><td><code>--device-size N</code></td><td>переопределить размер устройства</td></tr>
+<tr><td><code>--device-size N</code></td><td>переопределить размер устройства; <code>auto</code> &mdash; подобрать по последнему концу extents</td></tr>
 <tr><td><code>--sparse</code></td><td>выдать сжатый Android sparse образ</td></tr>
 <tr><td><code>--template &lt;образ&gt;</code></td><td>взять за основу существующий образ (сохранит содержимое неразмеченных областей)</td></tr>
 <tr><td><code>--check-images</code></td><td>сверить SHA-256 образов с записанными в проекте</td></tr>
@@ -159,6 +162,67 @@ Zero-extents хешируются как нули, поэтому результат совпадает с тем, что увидит
   product_a: f2482cf4868d3532... (без изменений)
 обновлено: 1, без изменений: 2, пропущено: 0</pre>
 
+<h2>join &mdash; склейка частей</h2>
+
+<p>Собирает образ из файлов <code>super.img.0</code>, <code>super.img.1</code>, … Части
+сортируются по номеру, а не по алфавиту; проверяются пропуски в нумерации и размеры.
+Рядом с результатом сохраняется список размеров &mdash; он нужен команде <code>split</code>,
+чтобы порезать пересобранный образ ровно так же.</p>
+
+<table>
+<tr><th>Ключ</th><th>Смысл</th></tr>
+<tr><td><code>-o &lt;образ&gt;</code></td><td>куда склеить (обязательно)</td></tr>
+<tr><td><code>--manifest &lt;файл&gt;</code></td><td>куда записать список размеров частей</td></tr>
+<tr><td><code>--no-manifest</code></td><td>не записывать список</td></tr>
+<tr><td><code>--force</code></td><td>перезаписать существующий файл</td></tr>
+</table>
+
+<pre><span class="c">&gt; superx join super.img.0 -o super.img</span>
+склеено частей: 4
+размер: 4.00 GiB (4294967296 байт)
+образ: super.img
+список частей: super.img.parts.txt</pre>
+
+<p>Достаточно указать первую часть &mdash; остальные находятся рядом по имени. Можно
+перечислить части явно: порядок в командной строке не важен, они всё равно сортируются
+по номеру. Пропуск в нумерации (например, нет <code>.2</code>) &mdash; ошибка.</p>
+
+<h2>split &mdash; нарезка на части</h2>
+
+<p>Режет образ на части с теми же границами, что были у оригинала, либо на равные куски.</p>
+
+<table>
+<tr><th>Ключ</th><th>Смысл</th></tr>
+<tr><td><code>-o &lt;префикс&gt;</code></td><td>префикс имён частей: <code>super.img</code> &rarr; <code>super.img.0</code>, …</td></tr>
+<tr><td><code>--manifest &lt;файл&gt;</code></td><td>взять размеры из списка (например, после <code>join</code>)</td></tr>
+<tr><td><code>--part-size N</code></td><td>резать на куски по N байт; последний может быть меньше</td></tr>
+<tr><td><code>--force</code></td><td>перезаписать существующие части</td></tr>
+</table>
+
+<p>Если не указаны ни <code>--manifest</code>, ни <code>--part-size</code>, берётся файл
+<code>&lt;образ&gt;.parts.txt</code>, созданный командой <code>join</code>. Сумма частей
+обязана совпадать с размером образа &mdash; иначе команда откажется резать.</p>
+
+<pre><span class="c">&gt; superx split super.new.img -o super.new.img --part-size 2G</span>
+частей: 3
+размер: 4.00 GiB (4294967296 байт)
+префикс: super.new.img</pre>
+
+<h2>remove &mdash; удалить раздел из проекта</h2>
+
+<p>Убирает раздел из <code>super.project.txt</code> вместе с его extents и записями
+<code>image</code>/<code>sha256</code>. Файл образа раздела на диске не удаляется.
+Пригодится, когда после роста соседей не хватает места или нужно убрать неиспользуемый
+слот.</p>
+
+<pre><span class="c">&gt; superx remove work\super.project.txt product_b</span>
+удалён раздел «product_b»: 64.00 MiB, extents=1
+осталось разделов: 2
+проект: work\super.project.txt</pre>
+
+<p>Можно перечислить несколько разделов. Неизвестное имя &mdash; ошибка, проект при этом
+не меняется.</p>
+
 <h2>selftest &mdash; самопроверка</h2>
 
 <p>Проверяет SHA-256 на эталонных значениях, сериализацию метаданных и запись/чтение
@@ -183,7 +247,7 @@ selftest: все проверки пройдены</pre>
 <tr><td><code>3</code></td><td><code>verify</code>: найдены расхождения</td></tr>
 </table>
 
-<div class="footer">superx 1.1 &mdash; справка. См. также: <a href="project.html">файл проекта</a>,
+<div class="footer">superx 1.2 &mdash; справка. См. также: <a href="project.html">файл проекта</a>,
 <a href="examples.html">примеры</a>.</div>
 </div>
 </body></html>

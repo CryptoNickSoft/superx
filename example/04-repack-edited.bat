@@ -16,25 +16,25 @@ echo [5/6] Пересборка после правки, layout auto
 "%SUPERX%" make "%PROJECT%" -o "%OUT%\super.edited.img" --layout auto --save-project --force > "%OUT%\06-make-edited.log"
 if errorlevel 1 (
   echo [ОШИБКА] сборка не удалась
-  type "%OUT%\06-make-edited.log"
+  call "%~dp0_show.bat" "%OUT%\06-make-edited.log"
   goto :fail
 )
-type "%OUT%\06-make-edited.log"
+call "%~dp0_show.bat" "%OUT%\06-make-edited.log"
 
 "%SUPERX%" refresh "%PROJECT%" > "%OUT%\07-refresh.log"
 "%SUPERX%" dump "%OUT%\super.edited.img" > "%OUT%\08-edited.info.txt"
 "%SUPERX%" verify "%OUT%\super.edited.img" --project "%PROJECT%" > "%OUT%\09-edited-vs-project.txt"
 if errorlevel 1 (
   echo [ОШИБКА] образ не совпадает с проектом
-  type "%OUT%\09-edited-vs-project.txt"
+  call "%~dp0_show.bat" "%OUT%\09-edited-vs-project.txt"
   goto :fail
 )
-type "%OUT%\09-edited-vs-project.txt"
+call "%~dp0_show.bat" "%OUT%\09-edited-vs-project.txt"
 
 "%SUPERX%" verify "%OUT%\super.edited.img" --against "%ORIGINAL%" > "%OUT%\10-edited-vs-original.txt"
 echo.
 echo Отличия от оригинала, как и ожидалось после правки:
-type "%OUT%\10-edited-vs-original.txt"
+call "%~dp0_show.bat" "%OUT%\10-edited-vs-original.txt"
 goto :done
 
 :fail

@@ -14,7 +14,7 @@
 
 namespace superx {
 
-const char* kVersion = "1.1";
+const char* kVersion = "1.2";
 
 namespace {
 
@@ -33,7 +33,7 @@ ParsedArgs ParseArgs(const std::vector<std::string>& args, const std::set<std::s
   static const std::map<std::string, std::string> kAliases = {
       {"-o", "output"}, {"-s", "slot"},   {"-d", "device-size"}, {"-f", "force"},
       {"-l", "layout"}, {"-t", "template"}, {"-p", "project"},   {"-h", "help"},
-      {"-b", "block-size"}};
+      {"-m", "manifest"}, {"-b", "block-size"}};
 
   ParsedArgs out;
   size_t i = 0;
@@ -422,11 +422,14 @@ void PrintHelp() {
   PrintLine("  superx dump   <super.img> [--slot N] [--no-check]");
   PrintLine("  superx unpack <super.img> -o <каталог> [--slot N] [--suffix] [--no-images] "
             "[--hash] [--no-check] [--force]");
-  PrintLine("  superx make   <проект.txt> -o <super.img> [--layout exact|auto] [--device-size N]");
+  PrintLine("  superx make   <проект.txt> -o <super.img> [--layout exact|auto] [--device-size N|auto]");
   PrintLine("                [--sparse] [--template <образ>] [--check-images] [--no-grow-groups] "
             "[--force]");
   PrintLine("  superx verify <super.img> [--project <проект.txt>] [--against <образ>] [--slot N]");
   PrintLine("  superx refresh <проект.txt>");
+  PrintLine("  superx join   <часть.0> [-o <образ>] [--manifest <файл>] [--no-manifest] [--force]");
+  PrintLine("  superx split  <образ> -o <префикс> [--part-size N | --manifest <файл>] [--force]");
+  PrintLine("  superx remove <проект.txt> <раздел> [<раздел> ...]");
   PrintLine("  superx selftest");
   PrintLine("");
   PrintLine("  --hash            считать sha256 каждого раздела при распаковке (медленнее)");
@@ -435,6 +438,7 @@ void PrintHelp() {
   PrintLine("  --save-project    сохранить раскладку (--layout auto) в файл проекта");
   PrintLine("  --rw[=разделы]    снять атрибут readonly (без списка — у всех разделов)");
   PrintLine("  --ro[=разделы]    вернуть атрибут readonly");
+  PrintLine("  --device-size auto  подобрать размер super по последнему концу extents");
   PrintLine("");
   PrintLine("Размеры можно задавать с суффиксами: 8G, 512M, 65536.");
   PrintLine("");
@@ -502,9 +506,9 @@ int CmdDump(const std::vector<std::string>& args) {
 
   PrintLine(Str("метаданные слота %u: версия 10.%u, заголовок %u, flags=0x%x, таблицы %llu байт, "
                 "контрольные суммы %s",
-                (unsigned)slot, (unsigned)meta.minor_version,
-                (unsigned)(meta.minor_version >= 2 ? kHeaderSizeV2 : kHeaderSizeV0),
-                (unsigned)meta.flags, (unsigned long long)serialized_size,
+                (unsigned)slot, (unsigned)meta.minor_version, (unsigned)meta.header_size,
+                (unsigned)meta.flags,
+                (unsigned long long)(serialized_size - meta.header_size),
                 checksum_ok ? "OK" : "НЕ СОВПАЛИ"));
   if (meta.minor_version >= 2 && (meta.flags & 1) != 0) {
     PrintLine("  header flags: VIRTUAL_AB_DEVICE");
@@ -814,15 +818,56 @@ int CmdMake(const std::vector<std::string>& args) {
     images[i] = std::move(file);
   }
 
+  const uint64_t original_device_size = meta.block_devices[0].size;
   uint64_t device_size = 0;
+  bool auto_size = false;
   auto size_it = parsed.values.find("device-size");
   if (size_it != parsed.values.end()) {
-    if (!ParseU64(size_it->second, device_size) || device_size == 0) {
+    const std::string value = ToLower(Trim(size_it->second));
+    if (value == "auto") {
+      auto_size = true;
+    } else if (!ParseU64(value, device_size) || device_size == 0) {
       PrintErr("некорректный --device-size: " + size_it->second);
       return 2;
     }
   } else {
     device_size = meta.block_devices[0].size;
+  }
+
+  const uint64_t alignment =
+      meta.block_devices[0].alignment != 0 ? meta.block_devices[0].alignment : (1u << 20);
+
+  if (auto_size) {
+    const uint64_t meta_end = TotalMetadataSize(project.geometry);
+    uint64_t needed = meta_end;
+    const uint64_t first_data = meta.block_devices[0].first_logical_sector * kSectorSize;
+    if (first_data > needed) needed = first_data;
+    if (layout == "auto") {
+      uint64_t align_sectors = alignment / kSectorSize;
+      if (align_sectors == 0) align_sectors = 1;
+      uint64_t cursor = meta.block_devices[0].first_logical_sector;
+      if (cursor * kSectorSize < meta_end) cursor = AlignUp(meta_end, alignment) / kSectorSize;
+      for (size_t i = 0; i < meta.partitions.size(); ++i) {
+        if (image_sizes[i] == 0) {
+          PrintErr("пустой образ раздела «" +
+                   NameOf(meta.partitions[i].name, sizeof(meta.partitions[i].name)) + "»");
+          return 1;
+        }
+        const uint64_t bytes = AlignUp(image_sizes[i], project.geometry.logical_block_size);
+        cursor = AlignUp(cursor, align_sectors);
+        cursor += bytes / kSectorSize;
+      }
+      needed = std::max(needed, cursor * kSectorSize);
+    } else {
+      for (const auto& ext : meta.extents) {
+        if (ext.target_type != kTargetLinear) continue;
+        needed = std::max(needed, (ext.target_data + ext.num_sectors) * kSectorSize);
+      }
+    }
+    device_size = AlignUp(needed, alignment);
+    if (sparse && device_size % 4096 != 0) device_size = AlignUp(device_size, 4096);
+    PrintLine(Str("размер устройства auto: %s (по данным разделов)",
+                  HumanSize(device_size).c_str()));
   }
   if (device_size == 0) {
     PrintErr("размер устройства неизвестен: укажите --device-size");
@@ -847,8 +892,6 @@ int CmdMake(const std::vector<std::string>& args) {
       }
     }
   } else {
-    const uint64_t alignment =
-        meta.block_devices[0].alignment != 0 ? meta.block_devices[0].alignment : (1u << 20);
     uint64_t align_sectors = alignment / kSectorSize;
     if (align_sectors == 0) align_sectors = 1;
     const uint64_t meta_end = TotalMetadataSize(project.geometry);
@@ -1093,7 +1136,8 @@ int CmdMake(const std::vector<std::string>& args) {
   }
 
   const bool save_project = parsed.switches.count("save-project") != 0;
-  if (groups_changed || save_project) {
+  const bool device_changed = device_size != original_device_size;
+  if (groups_changed || device_changed || save_project) {
     project.meta = meta;
     std::string save_err;
     if (WriteProject(project_path, project, save_err)) {
@@ -1498,6 +1542,450 @@ int CmdRefresh(const std::vector<std::string>& args) {
     return 1;
   }
   PrintLine(Str("обновлено: %zu, без изменений: %zu, пропущено: %zu", updated, same, skipped));
+  return 0;
+}
+
+namespace {
+
+bool SplitNumericSuffix(const std::string& name, std::string& base, uint32_t& index) {
+  const size_t dot = name.find_last_of('.');
+  if (dot == std::string::npos || dot == 0 || dot + 1 >= name.size()) return false;
+  const std::string digits = name.substr(dot + 1);
+  for (char c : digits) {
+    if (c < '0' || c > '9') return false;
+  }
+  if (!ParseU32(digits, index)) return false;
+  base = name.substr(0, dot);
+  return true;
+}
+
+std::string PartsManifestPath(const std::string& image_path) { return image_path + ".parts.txt"; }
+
+bool WritePartsManifest(const std::string& path, const std::vector<uint64_t>& sizes,
+                        std::string& err) {
+  std::string text = "# superx: размеры частей образа, байты\nsuperx-parts 1\n";
+  for (uint64_t size : sizes) text += Str("%llu\n", (unsigned long long)size);
+  return WriteWholeFile(path, text, err);
+}
+
+bool ReadPartsManifest(const std::string& path, std::vector<uint64_t>& sizes, std::string& err) {
+  bool ok = false;
+  std::vector<uint8_t> raw = ReadWholeFile(path, ok, err);
+  if (!ok) return false;
+  std::string text(raw.begin(), raw.end());
+  if (text.size() >= 3 && (uint8_t)text[0] == 0xEF && (uint8_t)text[1] == 0xBB &&
+      (uint8_t)text[2] == 0xBF) {
+    text.erase(0, 3);
+  }
+  size_t pos = 0;
+  while (pos <= text.size()) {
+    const size_t nl = text.find('\n', pos);
+    const std::string line =
+        Trim((nl == std::string::npos) ? text.substr(pos) : text.substr(pos, nl - pos));
+    pos = (nl == std::string::npos) ? text.size() + 1 : nl + 1;
+    if (line.empty() || line[0] == '#' || StartsWith(line, "superx-parts")) continue;
+    uint64_t value = 0;
+    if (!ParseSize(line, value) || value == 0) {
+      err = "некорректный размер части в манифесте: " + line;
+      return false;
+    }
+    sizes.push_back(value);
+  }
+  if (sizes.empty()) {
+    err = "манифест частей пуст: " + path;
+    return false;
+  }
+  return true;
+}
+
+uint64_t SumSizes(const std::vector<uint64_t>& sizes) {
+  uint64_t total = 0;
+  for (uint64_t size : sizes) total += size;
+  return total;
+}
+
+bool SamePath(const std::string& a, const std::string& b) {
+  return ToLower(NormalizePath(a)) == ToLower(NormalizePath(b));
+}
+
+}  // namespace
+
+int CmdJoin(const std::vector<std::string>& args) {
+  ParsedArgs parsed = ParseArgs(args, {"output", "manifest"}, {"force", "no-manifest", "help"});
+  if (!parsed.error.empty()) {
+    PrintErr(parsed.error);
+    return 2;
+  }
+  if (parsed.switches.count("help") != 0 || parsed.positional.empty() ||
+      parsed.values.count("output") == 0) {
+    PrintLine("superx join <часть.0> [<часть.1> ...] -o <образ> [--manifest <файл>] "
+              "[--no-manifest] [--force]");
+    return 2;
+  }
+
+  struct Part {
+    uint32_t index;
+    std::string path;
+  };
+  std::vector<Part> parts;
+  const std::string out_path = parsed.values["output"];
+
+  if (parsed.positional.size() == 1) {
+    const std::string first = parsed.positional[0];
+    const std::string dir = DirName(first);
+    std::string base;
+    uint32_t index = 0;
+    if (!SplitNumericSuffix(BaseName(first), base, index)) {
+      PrintErr("имя части должно оканчиваться номером: super.img.0, super.img.1, ...");
+      return 2;
+    }
+    for (const std::string& name : ListDirectory(dir)) {
+      std::string candidate_base;
+      uint32_t candidate_index = 0;
+      if (!SplitNumericSuffix(name, candidate_base, candidate_index)) continue;
+      if (candidate_base != base) continue;
+      parts.push_back({candidate_index, PathJoin(dir, name)});
+    }
+    if (parts.empty()) {
+      PrintErr("рядом не найдено ни одной части вида " + base + ".N");
+      return 1;
+    }
+  } else {
+    for (const std::string& path : parsed.positional) {
+      std::string base;
+      uint32_t index = 0;
+      if (!SplitNumericSuffix(BaseName(path), base, index)) {
+        PrintErr("имя части должно оканчиваться номером: " + path);
+        return 2;
+      }
+      parts.push_back({index, path});
+    }
+  }
+
+  std::sort(parts.begin(), parts.end(),
+            [](const Part& a, const Part& b) { return a.index < b.index; });
+  for (size_t i = 1; i < parts.size(); ++i) {
+    if (parts[i].index == parts[i - 1].index) {
+      PrintErr(Str("часть .%u указана дважды", (unsigned)parts[i].index));
+      return 2;
+    }
+    if (parts[i].index != parts[i - 1].index + 1) {
+      PrintErr(Str("нумерация частей не непрерывна: после .%u идёт .%u",
+                   (unsigned)parts[i - 1].index, (unsigned)parts[i].index));
+      return 1;
+    }
+  }
+  if (parts.front().index != 0) {
+    PrintLine(Str("предупреждение: нумерация начинается с .%u", (unsigned)parts.front().index));
+  }
+
+  std::string err;
+  std::vector<uint64_t> sizes;
+  sizes.reserve(parts.size());
+  uint64_t total = 0;
+  for (const Part& part : parts) {
+    File file;
+    if (!file.OpenRead(part.path, err)) {
+      PrintErr(err);
+      return 1;
+    }
+    sizes.push_back(file.size());
+    total += file.size();
+  }
+  if (total == 0) {
+    PrintErr("все части пусты");
+    return 1;
+  }
+  for (size_t i = 1; i + 1 < sizes.size(); ++i) {
+    if (sizes[i] != sizes[0]) {
+      PrintLine(Str("предупреждение: часть .%u имеет размер %s, а .%u — %s",
+                    (unsigned)parts[i].index, HumanSize(sizes[i]).c_str(),
+                    (unsigned)parts[0].index, HumanSize(sizes[0]).c_str()));
+    }
+  }
+  if (sizes.size() > 1 && sizes.back() > sizes[0]) {
+    PrintLine(Str("предупреждение: последняя часть больше остальных (%s против %s)",
+                  HumanSize(sizes.back()).c_str(), HumanSize(sizes[0]).c_str()));
+  }
+  if (total % 4096 != 0) {
+    PrintLine("предупреждение: общий размер не кратен 4096 — это может быть не образ super");
+  }
+  for (const Part& part : parts) {
+    if (SamePath(part.path, out_path)) {
+      PrintErr("выходной файл совпадает с одной из частей: " + out_path);
+      return 1;
+    }
+  }
+  if (FileExists(out_path) && parsed.switches.count("force") == 0) {
+    PrintErr("файл уже существует (используйте --force): " + out_path);
+    return 1;
+  }
+
+  File out;
+  if (!out.Create(out_path, true, err)) {
+    PrintErr(err);
+    return 1;
+  }
+  if (!out.SetSize(total, true, err)) {
+    PrintErr(err);
+    return 1;
+  }
+
+  std::vector<uint8_t> buf(kCopyBuffer);
+  uint64_t offset = 0;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    File src;
+    if (!src.OpenRead(parts[i].path, err)) {
+      PrintErr(err);
+      return 1;
+    }
+    uint64_t done = 0;
+    while (done < sizes[i]) {
+      const size_t take = (size_t)std::min<uint64_t>(sizes[i] - done, buf.size());
+      if (!src.ReadExact(done, buf.data(), take, err)) {
+        PrintErr(err);
+        return 1;
+      }
+      if (!out.WriteAt(offset + done, buf.data(), take, err)) {
+        PrintErr(err);
+        return 1;
+      }
+      done += take;
+    }
+    offset += sizes[i];
+  }
+  if (!out.Sync(err)) {
+    PrintErr(err);
+    return 1;
+  }
+  out.Close();
+
+  PrintLine(Str("склеено частей: %zu", parts.size()));
+  PrintLine(Str("размер: %s (%llu байт)", HumanSize(total).c_str(), (unsigned long long)total));
+  PrintLine("образ: " + out_path);
+
+  if (parsed.switches.count("no-manifest") == 0) {
+    const std::string manifest = parsed.values.count("manifest") != 0
+                                     ? parsed.values["manifest"]
+                                     : PartsManifestPath(out_path);
+    if (WritePartsManifest(manifest, sizes, err)) {
+      PrintLine("список частей: " + manifest);
+    } else {
+      PrintLine("предупреждение: не удалось записать список частей: " + err);
+    }
+  }
+  return 0;
+}
+
+int CmdSplit(const std::vector<std::string>& args) {
+  ParsedArgs parsed = ParseArgs(args, {"output", "part-size", "manifest"}, {"force", "help"});
+  if (!parsed.error.empty()) {
+    PrintErr(parsed.error);
+    return 2;
+  }
+  if (parsed.switches.count("help") != 0 || parsed.positional.empty() ||
+      parsed.values.count("output") == 0) {
+    PrintLine("superx split <образ> -o <префикс> [--part-size N | --manifest <файл>] [--force]");
+    return 2;
+  }
+
+  const std::string image_path = parsed.positional[0];
+  const std::string prefix = parsed.values["output"];
+  std::string err;
+  File image;
+  if (!image.OpenRead(image_path, err)) {
+    PrintErr(err);
+    return 1;
+  }
+  const uint64_t total = image.size();
+  if (total == 0) {
+    PrintErr("образ пуст: " + image_path);
+    return 1;
+  }
+
+  std::vector<uint64_t> sizes;
+  bool have_sizes = false;
+  auto manifest_it = parsed.values.find("manifest");
+  if (manifest_it != parsed.values.end()) {
+    if (!ReadPartsManifest(manifest_it->second, sizes, err)) {
+      PrintErr(err);
+      return 1;
+    }
+    have_sizes = true;
+  } else if (parsed.values.count("part-size") != 0) {
+    uint64_t part = 0;
+    if (!ParseU64(parsed.values["part-size"], part) || part == 0) {
+      PrintErr("некорректный --part-size: " + parsed.values["part-size"]);
+      return 2;
+    }
+    if (part % 4096 != 0) {
+      PrintLine("предупреждение: размер части не кратен 4096");
+    }
+    for (uint64_t offset = 0; offset < total; offset += part) {
+      sizes.push_back(std::min<uint64_t>(part, total - offset));
+    }
+    have_sizes = true;
+  } else {
+    const std::string side = PartsManifestPath(image_path);
+    if (FileExists(side)) {
+      if (!ReadPartsManifest(side, sizes, err)) {
+        PrintErr(err);
+        return 1;
+      }
+      PrintLine("манифест частей: " + side);
+      have_sizes = true;
+    }
+  }
+  if (!have_sizes) {
+    PrintErr("укажите --part-size или --manifest (либо положите рядом " +
+             PartsManifestPath(image_path) + ")");
+    return 2;
+  }
+
+  const uint64_t sum = SumSizes(sizes);
+  if (sum != total) {
+    PrintErr(Str("сумма частей (%s) не совпадает с размером образа (%s)",
+                 HumanSize(sum).c_str(), HumanSize(total).c_str()));
+    return 1;
+  }
+  for (uint64_t size : sizes) {
+    if (size == 0) {
+      PrintErr("нулевой размер части");
+      return 1;
+    }
+  }
+
+  std::vector<std::string> paths;
+  paths.reserve(sizes.size());
+  for (size_t i = 0; i < sizes.size(); ++i) {
+    paths.push_back(prefix + "." + Str("%llu", (unsigned long long)i));
+  }
+  for (const std::string& path : paths) {
+    if (SamePath(path, image_path)) {
+      PrintErr("часть совпадает с исходным образом: " + path);
+      return 1;
+    }
+    if (FileExists(path) && parsed.switches.count("force") == 0) {
+      PrintErr("файл уже существует (используйте --force): " + path);
+      return 1;
+    }
+  }
+
+  std::vector<uint8_t> buf(kCopyBuffer);
+  uint64_t offset = 0;
+  for (size_t i = 0; i < sizes.size(); ++i) {
+    File part;
+    if (!part.Create(paths[i], true, err)) {
+      PrintErr(err);
+      return 1;
+    }
+    if (!part.SetSize(sizes[i], true, err)) {
+      PrintErr(err);
+      return 1;
+    }
+    uint64_t done = 0;
+    while (done < sizes[i]) {
+      const size_t take = (size_t)std::min<uint64_t>(sizes[i] - done, buf.size());
+      if (!image.ReadExact(offset + done, buf.data(), take, err)) {
+        PrintErr(err);
+        return 1;
+      }
+      if (!part.WriteAt(done, buf.data(), take, err)) {
+        PrintErr(err);
+        return 1;
+      }
+      done += take;
+    }
+    if (!part.Sync(err)) {
+      PrintErr(err);
+      return 1;
+    }
+    part.Close();
+    offset += sizes[i];
+  }
+
+  PrintLine(Str("частей: %zu", sizes.size()));
+  PrintLine(Str("размер: %s (%llu байт)", HumanSize(total).c_str(), (unsigned long long)total));
+  PrintLine("префикс: " + prefix);
+  return 0;
+}
+
+int CmdRemove(const std::vector<std::string>& args) {
+  ParsedArgs parsed = ParseArgs(args, {}, {"help"});
+  if (!parsed.error.empty()) {
+    PrintErr(parsed.error);
+    return 2;
+  }
+  if (parsed.switches.count("help") != 0 || parsed.positional.size() < 2) {
+    PrintLine("superx remove <проект.txt> <раздел> [<раздел> ...]");
+    return 2;
+  }
+
+  const std::string project_path = parsed.positional[0];
+  const std::set<std::string> drop(parsed.positional.begin() + 1, parsed.positional.end());
+  std::string err;
+  Project project;
+  if (!ReadProject(project_path, project, err)) {
+    PrintErr("ошибка чтения проекта: " + err);
+    return 1;
+  }
+
+  bool missing = false;
+  for (const std::string& name : drop) {
+    bool found = false;
+    for (const LpPartitionRaw& part : project.meta.partitions) {
+      if (NameOf(part.name, sizeof(part.name)) == name) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      PrintErr("раздел не найден: " + name);
+      missing = true;
+    }
+  }
+  if (missing) return 1;
+
+  std::vector<LpPartitionRaw> partitions;
+  std::vector<LpExtentRaw> extents;
+  std::vector<std::string> images;
+  std::vector<std::string> hashes;
+  partitions.reserve(project.meta.partitions.size());
+
+  for (size_t i = 0; i < project.meta.partitions.size(); ++i) {
+    const LpPartitionRaw& part = project.meta.partitions[i];
+    const std::string name = NameOf(part.name, sizeof(part.name));
+    if (drop.count(name) != 0) {
+      PrintLine(Str("удалён раздел «%s»: %s, extents=%u", name.c_str(),
+                    HumanSize(PartitionSizeBytes(project.meta, i)).c_str(),
+                    (unsigned)part.num_extents));
+      continue;
+    }
+    if (uint64_t(part.first_extent_index) + part.num_extents > project.meta.extents.size()) {
+      PrintErr("проект повреждён: extents раздела «" + name + "» вне таблицы");
+      return 1;
+    }
+    LpPartitionRaw copy = part;
+    copy.first_extent_index = (uint32_t)extents.size();
+    for (uint32_t e = 0; e < part.num_extents; ++e) {
+      extents.push_back(project.meta.extents[part.first_extent_index + e]);
+    }
+    partitions.push_back(copy);
+    images.push_back(i < project.image.size() ? project.image[i] : std::string());
+    hashes.push_back(i < project.image_sha.size() ? project.image_sha[i] : std::string());
+  }
+
+  project.meta.partitions = partitions;
+  project.meta.extents = extents;
+  project.image = images;
+  project.image_sha = hashes;
+
+  if (!WriteProject(project_path, project, err)) {
+    PrintErr(err);
+    return 1;
+  }
+  PrintLine(Str("осталось разделов: %zu", project.meta.partitions.size()));
+  PrintLine("проект: " + project_path);
   return 0;
 }
 

@@ -24,6 +24,22 @@
     <param name="Local" value="commands.html">
   </OBJECT>
   <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="join">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="split">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="remove">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
+    <param name="Name" value="размер устройства, auto">
+    <param name="Local" value="commands.html">
+  </OBJECT>
+  <LI><OBJECT type="text/sitemap">
     <param name="Name" value="selftest">
     <param name="Local" value="commands.html">
   </OBJECT>

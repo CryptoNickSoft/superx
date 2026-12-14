@@ -227,6 +227,7 @@ bool ReadMetadata(Source& src, const Geometry& geometry, uint64_t offset, Meta& 
   meta = Meta{};
   meta.minor_version = header.minor_version;
   meta.flags = (header.header_size >= kHeaderSizeV2) ? header.flags : 0;
+  meta.header_size = header.header_size;
 
   if (!ParseTable(tables.data(), header.tables_size, header.block_devices, meta.block_devices,
                   "block_devices", err)) {

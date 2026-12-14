@@ -5,6 +5,7 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -57,7 +58,44 @@ void InitConsole() {
   SetConsoleCP(CP_UTF8);
 }
 
-void Print(const std::string& text) { std::fwrite(text.data(), 1, text.size(), stdout); }
+namespace {
+
+void WriteToConsole(HANDLE handle, FILE* file, const std::string& text) {
+  DWORD mode = 0;
+  if (!GetConsoleMode(handle, &mode)) {
+    std::fwrite(text.data(), 1, text.size(), file);
+    std::fflush(file);
+    return;
+  }
+
+  const std::wstring wide = Utf8ToWide(text);
+  std::wstring out;
+  out.reserve(wide.size() + 16);
+  for (size_t i = 0; i < wide.size(); ++i) {
+    if (wide[i] == L'\n' && (i == 0 || wide[i - 1] != L'\r')) out.push_back(L'\r');
+    out.push_back(wide[i]);
+  }
+
+  size_t offset = 0;
+  while (offset < out.size()) {
+    DWORD chunk = (DWORD)std::min<size_t>(out.size() - offset, 8192);
+    DWORD written = 0;
+    if (!WriteConsoleW(handle, out.data() + offset, chunk, &written, nullptr) || written == 0) {
+      if (offset == 0) {
+        std::fwrite(text.data(), 1, text.size(), file);
+        std::fflush(file);
+      }
+      return;
+    }
+    offset += written;
+  }
+}
+
+}  // namespace
+
+void Print(const std::string& text) {
+  WriteToConsole(GetStdHandle(STD_OUTPUT_HANDLE), stdout, text);
+}
 
 void PrintLine(const std::string& text) {
   Print(text);
@@ -66,8 +104,7 @@ void PrintLine(const std::string& text) {
 
 void PrintErr(const std::string& text) {
   std::fflush(stdout);
-  std::fwrite(text.data(), 1, text.size(), stderr);
-  std::fwrite("\n", 1, 1, stderr);
+  WriteToConsole(GetStdHandle(STD_ERROR_HANDLE), stderr, text + "\n");
   std::fflush(stderr);
 }
 
@@ -314,6 +351,19 @@ bool FileExists(const std::string& path) {
 
 bool DeleteFileAt(const std::string& path) {
   return DeleteFileW(Utf8ToWide(path).c_str()) != 0;
+}
+
+std::vector<std::string> ListDirectory(const std::string& dir) {
+  std::vector<std::string> names;
+  WIN32_FIND_DATAW data;
+  HANDLE handle = FindFirstFileW(Utf8ToWide(PathJoin(dir, "*")).c_str(), &data);
+  if (handle == INVALID_HANDLE_VALUE) return names;
+  do {
+    if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+    names.push_back(WideToUtf8(data.cFileName));
+  } while (FindNextFileW(handle, &data));
+  FindClose(handle);
+  return names;
 }
 
 std::string PathJoin(const std::string& a, const std::string& b) {

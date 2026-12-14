@@ -14,10 +14,10 @@ if exist "%WORK%" rmdir /s /q "%WORK%"
 "%SUPERX%" unpack "%ORIGINAL%" -o "%WORK%" --force --hash > "%OUT%\02-unpack.log"
 if errorlevel 1 (
   echo [ОШИБКА] распаковка не удалась
-  type "%OUT%\02-unpack.log"
+  call "%~dp0_show.bat" "%OUT%\02-unpack.log"
   goto :fail
 )
-type "%OUT%\02-unpack.log"
+call "%~dp0_show.bat" "%OUT%\02-unpack.log"
 goto :done
 
 :fail

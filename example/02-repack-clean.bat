@@ -13,19 +13,19 @@ echo [3/6] Пересборка без изменений, layout exact
 "%SUPERX%" make "%PROJECT%" -o "%OUT%\super.clean.img" --force > "%OUT%\03-make-clean.log"
 if errorlevel 1 (
   echo [ОШИБКА] сборка не удалась
-  type "%OUT%\03-make-clean.log"
+  call "%~dp0_show.bat" "%OUT%\03-make-clean.log"
   goto :fail
 )
-type "%OUT%\03-make-clean.log"
+call "%~dp0_show.bat" "%OUT%\03-make-clean.log"
 
 "%SUPERX%" dump "%OUT%\super.clean.img" > "%OUT%\04-clean.info.txt"
 "%SUPERX%" verify "%OUT%\super.clean.img" --against "%ORIGINAL%" > "%OUT%\05-clean-vs-original.txt"
 if errorlevel 1 (
   echo [ОШИБКА] пересобранный образ отличается от оригинала
-  type "%OUT%\05-clean-vs-original.txt"
+  call "%~dp0_show.bat" "%OUT%\05-clean-vs-original.txt"
   goto :fail
 )
-type "%OUT%\05-clean-vs-original.txt"
+call "%~dp0_show.bat" "%OUT%\05-clean-vs-original.txt"
 goto :done
 
 :fail

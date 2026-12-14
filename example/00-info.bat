@@ -15,7 +15,7 @@ if errorlevel 1 (
   echo [ОШИБКА] dump не удался
   goto :fail
 )
-type "%OUT%\01-original.info.txt"
+call "%~dp0_show.bat" "%OUT%\01-original.info.txt"
 goto :done
 
 :fail

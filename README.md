@@ -40,18 +40,24 @@ superx verify super.new.img --against super.img
 | `make <project.txt> -o <img>` | сборка образа |
 | `verify <img> [--project f] [--against img]` | проверка структуры и сверка |
 | `refresh <project.txt>` | пересчитать `sha256` разделов после правки |
+| `join <part.0> -o <img>` | склейка `super.img.0`, `.1`, … и список границ |
+| `split <img> -o <prefix>` | нарезка образа по границам или `--part-size` |
+| `remove <project.txt> <part>` | удалить раздел из проекта |
 | `selftest` | самопроверка (SHA-256, метаданные, sparse) |
 
 Полезные ключи:
 
 - `make --layout auto` — разложить разделы заново (когда размеры изменились);
+- `make --device-size auto` — подобрать размер super по последнему концу extents;
 - `make --save-project` — сохранить новую раскладку в проект;
 - `make --sparse` — сжатый образ для fastboot;
 - `make --no-grow-groups` — не поднимать лимиты групп;
 - `make --rw[=system_a,vendor_a]` — снять атрибут `readonly` (без списка — у всех разделов);
 - `make --ro[=…]` — вернуть `readonly`;
 - `unpack --hash` — считать контрольные суммы разделов (медленнее);
-- `unpack --slot N --suffix` — нужный слот A/B и суффиксы `_a`/`_b`.
+- `unpack --slot N --suffix` — нужный слот A/B и суффиксы `_a`/`_b`;
+- `join --manifest f` — куда сохранить границы частей (по умолчанию `<образ>.parts.txt`);
+- `split --manifest f` / `split --part-size 2G` — резать по сохранённым границам или равными кусками.
 
 Размеры в аргументах можно писать как `65536`, `64K`, `64 KiB`, `1.5 MiB`.
 
